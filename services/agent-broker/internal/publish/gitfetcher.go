@@ -4,7 +4,7 @@ package publish
 import (
 	"context"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/gitbundle"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/gitbundle"
 )
 
 // GitFetcher clones with the token the server minted for this request.

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/rules"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
 )
 
 const (

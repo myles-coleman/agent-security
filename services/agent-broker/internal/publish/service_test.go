@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/quotas"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/rules"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/quotas"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
 )
 
 // TestPublishOrder covers FR-35/FR-50's normative sequence: verification and

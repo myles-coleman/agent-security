@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/rules"
-	policyfs "github.com/myles-coleman/homelab-cluster/services/agent-broker/policy"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
+	policyfs "github.com/myles-coleman/agent-security/services/agent-broker/policy"
 )
 
 // mustEmbedded loads the shipped allowlist. Every behavioural test below runs

@@ -1,4 +1,4 @@
-module github.com/myles-coleman/homelab-cluster/services/agent-broker
+module github.com/myles-coleman/agent-security/services/agent-broker
 
 go 1.26.0
 

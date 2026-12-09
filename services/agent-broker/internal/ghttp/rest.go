@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/publish"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/publish"
 )
 
 // REST implements publish.GitHub against the GitHub REST API.

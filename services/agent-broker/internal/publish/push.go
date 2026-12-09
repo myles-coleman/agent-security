@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/gitbundle"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/refname"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/gitbundle"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/refname"
 )
 
 // GitPusher pushes with a single installation token.

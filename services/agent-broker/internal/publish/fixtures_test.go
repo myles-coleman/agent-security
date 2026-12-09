@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/canon"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/commitmeta"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/refname"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/canon"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/commitmeta"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/refname"
 )
 
 const (

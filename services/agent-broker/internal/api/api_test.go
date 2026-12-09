@@ -21,8 +21,8 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/bundle"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/identity"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/bundle"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/identity"
 )
 
 type stubFetcher struct {

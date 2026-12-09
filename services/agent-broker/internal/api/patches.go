@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/audit"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/canon"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/patch"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/publish"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/refname"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/rules"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/audit"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/canon"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/patch"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/publish"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/refname"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
 )
 
 const (

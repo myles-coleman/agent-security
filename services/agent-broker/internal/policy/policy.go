@@ -17,8 +17,8 @@ import (
 	"path"
 	"strings"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/rules"
-	policyfs "github.com/myles-coleman/homelab-cluster/services/agent-broker/policy"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
+	policyfs "github.com/myles-coleman/agent-security/services/agent-broker/policy"
 	"gopkg.in/yaml.v3"
 )
 

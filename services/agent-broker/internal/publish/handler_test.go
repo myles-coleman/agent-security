@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/audit"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/quotas"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/rules"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/audit"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/quotas"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
 )
 
 // publishMux mounts the publish endpoint on the publisher's existing mux. The

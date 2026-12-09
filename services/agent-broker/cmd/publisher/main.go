@@ -20,12 +20,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/audit"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/ghttp"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/gitbundle"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/publish"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/quotas"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/tlsconf"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/audit"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/ghttp"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/gitbundle"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/publish"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/quotas"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/tlsconf"
 )
 
 // servedRepos is the same allowlist the validator enforces (FR-11).

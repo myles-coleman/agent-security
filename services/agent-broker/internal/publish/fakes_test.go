@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/canon"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/quotas"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/canon"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/quotas"
 )
 
 // eventLog records the observable order of service steps. The order is the

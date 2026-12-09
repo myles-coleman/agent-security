@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/tlsconf"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/tlsconf"
 )
 
 // countingCache records whether the server ever offered a resumable session.

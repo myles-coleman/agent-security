@@ -36,12 +36,12 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/api"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/identity"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/patch"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/policy"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/rules"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/scan"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/api"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/identity"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/patch"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/policy"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/scan"
 )
 
 const sandboxUID = "4a22ef3b-312b-4624-8e64-9a3060579091"

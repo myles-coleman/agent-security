@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/audit"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/bundle"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/identity"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/patch"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/publish"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/audit"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/bundle"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/identity"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/patch"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/publish"
 )
 
 // Publisher forwards a verified patch to the publisher (FR-33). It is nil when

@@ -21,16 +21,16 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/api"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/audit"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/bundle"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/identity"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/patch"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/policy"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/publish"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/scan"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/tlsconf"
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/policy"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/api"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/audit"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/bundle"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/identity"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/patch"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/policy"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/publish"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/scan"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/tlsconf"
+	"github.com/myles-coleman/agent-security/services/agent-broker/policy"
 )
 
 func main() {

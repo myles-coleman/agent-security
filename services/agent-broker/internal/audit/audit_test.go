@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/myles-coleman/homelab-cluster/services/agent-broker/internal/rules"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
 )
 
 // documentedKeys is the log schema from the package doc (FR-31). It is repeated
