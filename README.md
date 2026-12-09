@@ -30,3 +30,5 @@ Images are published only from reviewed `main`; deployments pin digests, never t
 ## License
 
 MIT. See `LICENSE`.
+
+CI bootstrap check.
