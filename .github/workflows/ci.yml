@@ -1,8 +1,8 @@
 name: ci
 
-# Read-only by design. Every job here skips until the module is imported, so the
-# required checks exist from the first pull request and start proving behaviour
-# as soon as services/agent-broker/go.mod lands.
+# Read-only by design. The Go steps run only once services/agent-broker/go.mod
+# exists, so the required checks report from the first pull request and start
+# proving behaviour as soon as the module lands.
 on:
   pull_request:
   push:
@@ -20,7 +20,6 @@ jobs:
   verify:
     name: verify
     runs-on: ubuntu-24.04
-    if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
     permissions:
       contents: read
     defaults:
@@ -32,21 +31,24 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Go
+        if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
         uses: actions/setup-go@v5.6.0
         with:
           go-version-file: services/agent-broker/go.mod
           cache-dependency-path: services/agent-broker/go.sum
       - name: Vet
+        if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
         run: go vet ./...
       - name: Test
+        if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
         run: go test ./...
       - name: Red-team corpus
+        if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
         run: go test ./test/redteam -run 'TestRedTeam|TestCorpusCompleteness' -v
 
   gosec:
     name: gosec
     runs-on: ubuntu-24.04
-    if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
     permissions:
       contents: read
     steps:
@@ -55,11 +57,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Go
+        if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
         uses: actions/setup-go@v5.6.0
         with:
           go-version-file: services/agent-broker/go.mod
           cache-dependency-path: services/agent-broker/go.sum
       - name: Run gosec
+        if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
         uses: securego/gosec@v2.30.0
         with:
           args: ./services/agent-broker/...
@@ -67,7 +71,6 @@ jobs:
   govulncheck:
     name: govulncheck
     runs-on: ubuntu-24.04
-    if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
     permissions:
       contents: read
     steps:
@@ -76,6 +79,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run govulncheck
+        if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
         uses: golang/govulncheck-action@v1.1.0
         with:
           go-version-file: services/agent-broker/go.mod
