@@ -1,0 +1,101 @@
+name: image-publish
+
+# Images are pushed only from reviewed main. A pull_request run never gets a
+# registry credential.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'services/agent-broker/**'
+      - '.github/workflows/image-publish.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-publish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-validator:
+    name: build-validator
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3.12.0
+      - name: Log in to GHCR
+        uses: docker/login-action@v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push validator (amd64)
+        id: build
+        uses: docker/build-push-action@v6.19.2
+        with:
+          context: services/agent-broker
+          file: services/agent-broker/Dockerfile.validator
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/agent-broker-validator:sha-${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/agent-broker-validator:main
+      - name: Record image digest
+        run: |
+          {
+            echo "### agent-broker-validator"
+            echo ""
+            echo '```'
+            echo "ghcr.io/${{ github.repository_owner }}/agent-broker-validator@${{ steps.build.outputs.digest }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build-publisher:
+    name: build-publisher
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3.7.0
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3.12.0
+      - name: Log in to GHCR
+        uses: docker/login-action@v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push publisher (arm64)
+        id: build
+        uses: docker/build-push-action@v6.19.2
+        with:
+          context: services/agent-broker
+          file: services/agent-broker/Dockerfile.publisher
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/agent-broker-publisher:sha-${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/agent-broker-publisher:main
+      - name: Record image digest
+        run: |
+          {
+            echo "### agent-broker-publisher"
+            echo ""
+            echo '```'
+            echo "ghcr.io/${{ github.repository_owner }}/agent-broker-publisher@${{ steps.build.outputs.digest }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

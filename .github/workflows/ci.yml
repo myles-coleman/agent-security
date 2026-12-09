@@ -1,0 +1,83 @@
+name: ci
+
+# Read-only by design. Every job here skips until the module is imported, so the
+# required checks exist from the first pull request and start proving behaviour
+# as soon as services/agent-broker/go.mod lands.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: services/agent-broker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@v5.6.0
+        with:
+          go-version-file: services/agent-broker/go.mod
+          cache-dependency-path: services/agent-broker/go.sum
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...
+      - name: Red-team corpus
+        run: go test ./test/redteam -run 'TestRedTeam|TestCorpusCompleteness' -v
+
+  gosec:
+    name: gosec
+    runs-on: ubuntu-24.04
+    if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@v5.6.0
+        with:
+          go-version-file: services/agent-broker/go.mod
+          cache-dependency-path: services/agent-broker/go.sum
+      - name: Run gosec
+        uses: securego/gosec@v2.30.0
+        with:
+          args: ./services/agent-broker/...
+
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-24.04
+    if: ${{ hashFiles('services/agent-broker/go.mod') != '' }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run govulncheck
+        uses: golang/govulncheck-action@v1.1.0
+        with:
+          go-version-file: services/agent-broker/go.mod
+          work-dir: services/agent-broker
+          repo-checkout: false
