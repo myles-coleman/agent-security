@@ -17,8 +17,8 @@ import (
 	"path"
 	"strings"
 
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/registry"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
-	policyfs "github.com/myles-coleman/agent-security/services/agent-broker/policy"
 	"gopkg.in/yaml.v3"
 )
 
@@ -63,7 +63,20 @@ func Parse(data []byte) (*Policy, error) {
 
 // Embedded parses the compiled-in allowlist.
 func Embedded() (*Policy, error) {
-	return Parse(policyfs.YAML)
+	r, err := registry.Embedded()
+	if err != nil {
+		return nil, err
+	}
+	p := &Policy{Default: "deny", Repos: make(map[string]Repo)}
+	for _, entry := range r.Entries() {
+		p.Repos[entry.Name] = Repo{Allow: entry.Allow, Deny: entry.Deny}
+	}
+	return p, nil
+}
+
+// EmbeddedRegistry returns the parsed embedded registry (spec 35, FR-14).
+func EmbeddedRegistry() (*registry.Registry, error) {
+	return registry.Embedded()
 }
 
 // Check returns nil when repo/path is permitted. Otherwise it returns a

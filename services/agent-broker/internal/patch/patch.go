@@ -34,6 +34,7 @@ import (
 
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/bundle"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/commitmeta"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/limits"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/policy"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/refname"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
@@ -46,8 +47,6 @@ const (
 	maxPatchSize = 1 << 20
 	// maxScannedFile bounds how much of one file the scanner sees.
 	maxScannedFile = 1 << 20
-	// maxHistoryBundle bounds the fetched history.
-	maxHistoryBundle = 512 << 20
 )
 
 // importsRe matches an imports declaration anywhere in the added text, even when
@@ -122,7 +121,7 @@ func (a *Applier) Apply(ctx context.Context, req Request) (Result, error) {
 	if workDir == "" {
 		workDir = os.TempDir()
 	}
-	if !bundle.ValidRepo(req.Repo) {
+	if !bundle.Patchable(req.Repo) {
 		return Result{}, rules.New(rules.UnknownRepo, "repository is not served")
 	}
 	if !validCommitID(req.BaseCommit) {
@@ -139,7 +138,7 @@ func (a *Applier) Apply(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("patch: fetch history for %q: %w", req.Repo, err)
 	}
-	if len(history) == 0 || len(history) > maxHistoryBundle {
+	if len(history) == 0 || int64(len(history)) > limits.MaxHistoryBytes {
 		return Result{}, fmt.Errorf("patch: history bundle for %q has an unusable size", req.Repo)
 	}
 

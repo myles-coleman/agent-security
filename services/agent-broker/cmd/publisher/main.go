@@ -23,13 +23,12 @@ import (
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/audit"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/ghttp"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/gitbundle"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/limits"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/publish"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/quotas"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/registry"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/tlsconf"
 )
-
-// servedRepos is the same allowlist the validator enforces (FR-11).
-var servedRepos = []string{"nixos", "homelab-cluster"}
 
 func main() {
 	var (
@@ -42,7 +41,8 @@ func main() {
 		appKeyFile      = flag.String("app-key-file", "/app-secret/private-key.pem", "GitHub App private key")
 		workDir         = flag.String("work-dir", "/tmp", "writable scratch directory")
 		gitBin          = flag.String("git-bin", "git", "git executable")
-		cleanup         = flag.Bool("cleanup", false, "run one cleanup pass for both repositories and exit")
+		maxBundleBytes  = flag.Int64("max-bundle-bytes", limits.DefaultMaxBundleBytes, "shared maximum for agent-facing and full-history bundles in bytes")
+		cleanup         = flag.Bool("cleanup", false, "run one cleanup pass for every served repository and exit")
 		cleanupForce    = flag.Bool("cleanup-force", false, "cleanup fresh app-authored branches too")
 		maxBranchAge    = flag.Duration("max-branch-age", 72*time.Hour, "maximum age of an agent branch before cleanup")
 		shutdownTimeout = flag.Duration("shutdown-timeout", 15*time.Second, "graceful shutdown budget")
@@ -50,6 +50,12 @@ func main() {
 		auditRetention  = flag.Duration("audit-retention", 72*time.Hour, "how long the local audit store keeps a record (the deployment passes 96h)")
 	)
 	flag.Parse()
+
+	if *maxBundleBytes <= 0 {
+		*maxBundleBytes = limits.DefaultMaxBundleBytes
+	}
+	limits.MaxBundleBytes = *maxBundleBytes
+	limits.MaxHistoryBytes = *maxBundleBytes
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
@@ -189,9 +195,18 @@ func main() {
 // runCleanup is the one-shot operator command (FR-38). It never runs as part of
 // the server path.
 func runCleanup(logger *slog.Logger, gh publish.GitHub, maxAge time.Duration, force bool) {
+	registrySet, err := registry.Embedded()
+	if err != nil {
+		logger.Error("load repository registry", "err", err)
+		os.Exit(1)
+	}
 	cleaner := &publish.Cleanup{GitHub: gh, MaxAge: maxAge, Force: force, Now: time.Now}
 	ctx := context.Background()
-	for _, repo := range servedRepos {
+	for _, repo := range registrySet.Names() {
+		entry, ok := registrySet.Lookup(repo)
+		if !ok || !entry.Served || !entry.Patchable {
+			continue
+		}
 		res, err := cleaner.Run(ctx, repo)
 		if err != nil {
 			logger.Error("cleanup failed", "repo", repo, "err", err)

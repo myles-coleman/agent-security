@@ -78,7 +78,7 @@ func (s *BundleServer) handleBundle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "client identity is not the validator")
 		return
 	}
-	if !ValidRepo(repo) {
+	if !servedRepo(repo) {
 		writeError(w, http.StatusNotFound, "unknown-repo", "repository is not served")
 		return
 	}
@@ -110,7 +110,7 @@ func (s *BundleServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "client identity is not the validator")
 		return
 	}
-	if !ValidRepo(repo) {
+	if !servedRepo(repo) {
 		writeError(w, http.StatusNotFound, "unknown-repo", "repository is not served")
 		return
 	}
@@ -276,15 +276,6 @@ func (s *BundleServer) admit(r *http.Request) bool {
 				return true
 			}
 		}
-	}
-	return false
-}
-
-// ValidRepo keeps the publisher's allowlist identical to the validator's.
-func ValidRepo(repo string) bool {
-	switch repo {
-	case "nixos", "homelab-cluster":
-		return true
 	}
 	return false
 }

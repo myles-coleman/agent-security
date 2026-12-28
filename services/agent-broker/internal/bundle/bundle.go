@@ -1,9 +1,9 @@
 // Package bundle serves and caches shallow main-tip bundles (spec 30, FR-11,
-// FR-12, FR-14).
+// FR-12, FR-14; registry expanded by spec 35).
 //
 // The validator never speaks to GitHub. It asks the publisher for a repository
 // bundle over mTLS and caches the result by (repo, commit) for a bounded TTL.
-// Only `nixos` and `homelab-cluster` are addressable.
+// The addressable repository set comes from the embedded registry.
 package bundle
 
 import (
@@ -17,16 +17,10 @@ import (
 	"strings"
 	"sync"
 	"time"
-)
 
-// Repositories the broker is allowed to serve (FR-11).
-const (
-	RepoNixos          = "nixos"
-	RepoHomelabCluster = "homelab-cluster"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/limits"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/registry"
 )
-
-// maxBundleSize caps how many bytes a publisher response may occupy in memory.
-const maxBundleSize = 64 << 20 // 64 MiB
 
 // fetchTimeout bounds one publisher round trip so a stalled peer cannot wedge a
 // validator request indefinitely.
@@ -37,9 +31,16 @@ var (
 	ErrCommitUnavailable = errors.New("bundle: requested commit is not the fetched tip")
 )
 
-// ValidRepo reports whether repo is one of the two allowed repositories.
-func ValidRepo(repo string) bool {
-	return repo == RepoNixos || repo == RepoHomelabCluster
+// Served reports whether repo may be fetched through the bundle endpoint.
+func Served(repo string) bool {
+	r, err := registry.Embedded()
+	return err == nil && r.Served(repo)
+}
+
+// Patchable reports whether repo accepts patch submissions.
+func Patchable(repo string) bool {
+	r, err := registry.Embedded()
+	return err == nil && r.Patchable(repo)
 }
 
 // Bundle is one fetched repository state.
@@ -57,9 +58,10 @@ type Fetcher interface {
 
 // Cache wraps a Fetcher with a TTL cache keyed by (repo, commit).
 type Cache struct {
-	fetcher Fetcher
-	ttl     time.Duration
-	now     func() time.Time
+	fetcher  Fetcher
+	ttl      time.Duration
+	maxBytes int64
+	now      func() time.Time
 
 	mu      sync.Mutex
 	entries map[string]Bundle
@@ -69,17 +71,18 @@ type Cache struct {
 // NewCache builds a Cache. A non-positive ttl disables retention.
 func NewCache(f Fetcher, ttl time.Duration) *Cache {
 	return &Cache{
-		fetcher: f,
-		ttl:     ttl,
-		now:     time.Now,
-		entries: make(map[string]Bundle),
-		latest:  make(map[string]string),
+		fetcher:  f,
+		ttl:      ttl,
+		maxBytes: limits.DefaultCacheMaxBytes,
+		now:      time.Now,
+		entries:  make(map[string]Bundle),
+		latest:   make(map[string]string),
 	}
 }
 
 // Get returns the cached or freshly fetched tip for repo.
 func (c *Cache) Get(ctx context.Context, repo string) (Bundle, error) {
-	if !ValidRepo(repo) {
+	if !Served(repo) {
 		return Bundle{}, fmt.Errorf("%w: %q", ErrUnknownRepo, repo)
 	}
 
@@ -107,7 +110,7 @@ func (c *Cache) Get(ctx context.Context, repo string) (Bundle, error) {
 // publisher only serves the current tip, so any other commit is unavailable
 // (FR-14).
 func (c *Cache) GetCommit(ctx context.Context, repo, commit string) (Bundle, error) {
-	if !ValidRepo(repo) {
+	if !Served(repo) {
 		return Bundle{}, fmt.Errorf("%w: %q", ErrUnknownRepo, repo)
 	}
 
@@ -149,7 +152,52 @@ func (c *Cache) storeLocked(repo string, b Bundle) Bundle {
 	}
 	c.entries[cacheKey(repo, b.Commit)] = b
 	c.latest[repo] = b.Commit
+	c.evictLocked()
 	return b
+}
+
+// SetMaxBytes configures the global cache byte budget. Non-positive keeps the
+// default budget.
+func (c *Cache) SetMaxBytes(n int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n <= 0 {
+		n = limits.DefaultCacheMaxBytes
+	}
+	c.maxBytes = n
+	c.evictLocked()
+}
+
+// evictLocked removes the oldest-fetched entries until the global byte budget is
+// satisfied. Callers hold c.mu.
+func (c *Cache) evictLocked() {
+	budget := c.maxBytes
+	if budget <= 0 {
+		budget = limits.DefaultCacheMaxBytes
+	}
+	for {
+		var total int64
+		for _, e := range c.entries {
+			total += int64(len(e.Content))
+		}
+		if total <= budget || len(c.entries) == 0 {
+			return
+		}
+		var oldestKey string
+		var oldestTime time.Time
+		for key, e := range c.entries {
+			if oldestKey == "" || e.Fetched.Before(oldestTime) {
+				oldestKey = key
+				oldestTime = e.Fetched
+			}
+		}
+		delete(c.entries, oldestKey)
+		for repo, commit := range c.latest {
+			if cacheKey(repo, commit) == oldestKey {
+				delete(c.latest, repo)
+			}
+		}
+	}
 }
 
 // fresh reports whether entry is still inside the TTL. A non-positive TTL means
@@ -217,12 +265,12 @@ func (f *HTTPFetcher) fetchFrom(ctx context.Context, prefix, repo string) (Bundl
 		return Bundle{}, fmt.Errorf("bundle: publisher returned status %d for %q", resp.StatusCode, repo)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBundleSize+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limits.MaxBundleBytes+1))
 	if err != nil {
 		return Bundle{}, fmt.Errorf("bundle: read %q response: %w", repo, err)
 	}
-	if len(body) > maxBundleSize {
-		return Bundle{}, fmt.Errorf("bundle: repository %q exceeds the %d-byte limit", repo, maxBundleSize)
+	if int64(len(body)) > limits.MaxBundleBytes {
+		return Bundle{}, fmt.Errorf("bundle: repository %q exceeds the %d-byte limit", repo, limits.MaxBundleBytes)
 	}
 
 	commit := resp.Header.Get("X-Bundle-Commit")
