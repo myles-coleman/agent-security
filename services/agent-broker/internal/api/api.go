@@ -68,7 +68,7 @@ func (s *Server) handleBundle(w http.ResponseWriter, r *http.Request) {
 		s.logRequest(r, repo, "", "", "reject", "unauthenticated")
 		return
 	}
-	if !bundle.ValidRepo(repo) {
+	if !bundle.Served(repo) {
 		writeError(w, http.StatusNotFound, "unknown-repo", "repository is not served")
 		s.logRequest(r, repo, string(id.SandboxUID), "", "reject", "unknown-repo")
 		return

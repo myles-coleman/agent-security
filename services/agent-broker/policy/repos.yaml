@@ -1,14 +1,16 @@
-# Canonical allowlist for agent submissions (spec 30, FR-20, FR-21).
+# Canonical repository registry and path policy for the agent broker (spec 30,
+# FR-20, FR-21; expanded by spec 35, FR-14..FR-21).
 #
-# This file is the single source of truth. It is embedded into the validator image
-# and served to the manual collector at GET /v1/policy, so the collector cannot be
-# wider than the automated path (FR-32).
+# This file is the single source of truth. It is embedded into the validator and
+# publisher images, served to the manual collector at GET /v1/policy, and parsed
+# by internal/registry.
 #
 # Semantics
 # ---------
 # Default deny. A changed path is permitted only when it matches one `allow` glob
 # AND matches no `deny` glob. Deny always wins, including when an allow glob would
-# also match. Unknown repositories are rejected outright.
+# also match. Unknown repositories are rejected outright. served and patchable
+# are explicit fields, never inferred from the presence of policy keys.
 #
 # A path is "changed" when the applied tree creates, modifies, deletes or renames
 # it (FR-20). Matching is on the repository-relative path with `/` separators.
@@ -20,6 +22,10 @@ default: deny
 
 repos:
   nixos:
+    served: true
+    patchable: true
+    blast_radius: |
+      merging triggers the deploy-rs deployment for `homelab` and `bee-gpu-server`.
     allow:
       # Agent-editable surface: documentation and the module tree. Everything
       # dangerous inside these globs is denied explicitly below.
@@ -45,6 +51,10 @@ repos:
       - "**/hardware-configuration.nix"
 
   homelab-cluster:
+    served: true
+    patchable: true
+    blast_radius: |
+      merging triggers ArgoCD reconciliation of the cluster, including `homelab`, which grants effective root on the host that runs the sandbox node.
     allow:
       - "docs/**"
       - "manifests/cluster/**"
@@ -60,3 +70,122 @@ repos:
       - "manifests/cluster/squid/**"
       - "manifests/cluster/sandbox-telemetry/**"
       - "manifests/cluster/agent-sandbox/**"
+      # Spec 35, FR-19: protect the broker and mTLS control plane from agents.
+      - "manifests/cluster/agent-validator/**"
+      - "manifests/cluster/agent-publisher/**"
+      - "manifests/cluster/agent-mtls/**"
+
+  homelab-terraform:
+    served: true
+    patchable: true
+    blast_radius: |
+      Merging to `main` plans and applies Terragrunt units with the privileged
+      `deploy` role, including live DNS, Tailscale, Authentik, backups, and SigNoz
+      changes; `bootstrap/` still requires a manual reviewed apply.
+    allow:
+      - "modules/**"
+      - "docs/**"
+      - "README.md"
+      - "AGENTS.md"
+    deny:
+      - ".github/**"
+      - "bootstrap/**"
+      - "root.hcl"
+      - "common-inputs.yaml"
+      - "scripts/**"
+      - "renovate.json"
+      - ".pre-commit-config.yaml"
+      - ".trivyignore"
+      - "**/.terraform.lock.hcl"
+      - "**/_backend.tf"
+      - "**/_provider.tf"
+
+  ai-artifacts-vault:
+    served: true
+    patchable: true
+    blast_radius: |
+      Merging edits the shared vault read by agents as specs/research/proofs;
+      `vault-publish-check` must pass, and PR merges can create merge commits or
+      stale-base races with direct `vault-write` pushes.
+    allow:
+      - "README.md"
+      - "index.md"
+      - "docs/**/*.md"
+      - "*/docs/**/*.md"
+      - "docs/**/*.png"
+      - "*/docs/**/*.png"
+      - "docs/**/*.svg"
+      - "*/docs/**/*.svg"
+    deny:
+      - "bin/**"
+      - ".github/**"
+      - ".obsidian/**"
+      - ".meta/**"
+      - ".mcp.json"
+      - ".gitignore"
+      - "**/*.json"
+      - "**/*.yaml"
+      - "**/*.yml"
+      - "**/*.sh"
+      - "**/*.py"
+      - "**/*.js"
+      - "**/*.ts"
+      - "**/*.html"
+      - "**/*.css"
+      - "**/*.bin"
+      - "**/*.exe"
+
+  game-panel:
+    served: true
+    patchable: true
+    blast_radius: |
+      Merging to `main` publishes a new arm64 image to GHCR; deployment is not
+      automatic and the cluster manifest digest must be repinned separately.
+    allow:
+      - "cmd/**"
+      - "internal/**"
+      - "docs/**"
+      - "README.md"
+      - "AGENTS.md"
+    deny:
+      - ".github/**"
+      - "CODEOWNERS"
+      - "Dockerfile"
+      - "go.mod"
+      - "go.sum"
+      - "renovate.json"
+      - "**/actions.lock"
+      - "LICENSE"
+      - ".gitignore"
+      - ".repo-init"
+
+  game-proxies:
+    served: true
+    patchable: true
+    blast_radius: |
+      Merging to `main` runs `terragrunt run-all apply` against AWS with the
+      `AdministratorAccess` role, changing proxy EC2, security groups, EIP,
+      Cloudflare DNS, and Tailscale auth on the instance.
+    allow:
+      - "docs/**"
+      - "games.yaml"
+      - "README.md"
+      - "AGENTS.md"
+      - "ec2/**"
+      - "eip/**"
+      - "security-group/**"
+      - "vpc/**"
+    deny:
+      - ".github/**"
+      - ".env.example"
+      - ".gitignore"
+      - "bootstrap/**"
+      - "root.hcl"
+      - "**/*.sh"
+      - "**/*.tfvars"
+      - "**/*.lock"
+      - "**/.terraform.lock.hcl"
+      - "**/*.tfstate"
+      - "**/_backend.tf"
+      - "**/_provider.tf"
+      - "**/.terragrunt-cache/**"

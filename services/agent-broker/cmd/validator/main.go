@@ -1,7 +1,7 @@
 // Command validator serves the sandbox-facing broker API (spec 30, Unit 1).
 //
 // It terminates mTLS with the agent-mtls CA, resolves each client certificate to
-// a Sandbox identity, and serves the two repositories it is allowed to serve. It
+// a Sandbox identity, and serves the repositories declared in the embedded registry. It
 // holds no GitHub credential: bundles come from the publisher over a second mTLS
 // connection with the validator's own client certificate.
 package main
@@ -25,6 +25,7 @@ import (
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/audit"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/bundle"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/identity"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/limits"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/patch"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/policy"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/publish"
@@ -45,6 +46,8 @@ func main() {
 		publisherCertFile  = flag.String("publisher-cert-file", "/publisher-client/tls.crt", "client certificate presented to the publisher")
 		publisherKeyFile   = flag.String("publisher-key-file", "/publisher-client/tls.key", "client key presented to the publisher")
 		cacheTTL           = flag.Duration("cache-ttl", 5*time.Minute, "bundle cache TTL")
+		cacheMaxBytes      = flag.Int64("cache-max-bytes", limits.DefaultCacheMaxBytes, "global bundle cache byte budget")
+		maxBundleBytes     = flag.Int64("max-bundle-bytes", limits.DefaultMaxBundleBytes, "maximum agent-facing bundle and history size in bytes")
 		shutdownTimeout    = flag.Duration("shutdown-timeout", 15*time.Second, "graceful shutdown budget")
 		publisherServerNam = flag.String("publisher-server-name", "publisher.agent.internal", "SNI/verification name for the publisher")
 		workDir            = flag.String("work-dir", "/tmp", "writable scratch directory for patch application")
@@ -55,6 +58,12 @@ func main() {
 		auditRetention     = flag.Duration("audit-retention", 96*time.Hour, "how long the local audit store keeps a record")
 	)
 	flag.Parse()
+
+	if *maxBundleBytes <= 0 {
+		*maxBundleBytes = limits.DefaultMaxBundleBytes
+	}
+	limits.MaxBundleBytes = *maxBundleBytes
+	limits.MaxHistoryBytes = *maxBundleBytes
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
@@ -71,6 +80,7 @@ func main() {
 		publisherKeyFile:   *publisherKeyFile,
 		publisherServerNam: *publisherServerNam,
 		cacheTTL:           *cacheTTL,
+		cacheMaxBytes:      *cacheMaxBytes,
 		shutdownTimeout:    *shutdownTimeout,
 		workDir:            *workDir,
 		gitBin:             *gitBin,
@@ -97,6 +107,7 @@ type runConfig struct {
 	publisherKeyFile   string
 	publisherServerNam string
 	cacheTTL           time.Duration
+	cacheMaxBytes      int64
 	shutdownTimeout    time.Duration
 	workDir            string
 	gitBin             string
@@ -131,6 +142,7 @@ func run(cfg runConfig) error {
 	}
 
 	cache := bundle.NewCache(bundle.NewHTTPFetcher(cfg.publisherURL, clientTLS), cfg.cacheTTL)
+	cache.SetMaxBytes(cfg.cacheMaxBytes)
 	pol, err := policy.Embedded()
 	if err != nil {
 		return err

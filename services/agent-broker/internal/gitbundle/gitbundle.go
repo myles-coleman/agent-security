@@ -17,16 +17,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/limits"
 )
 
 const (
 	// defaultBaseURL stands in for github.com when the caller does not override it.
 	defaultBaseURL = "https://github.com"
-	// maxBundleSize caps the agent-facing bundle read into memory.
-	maxBundleSize = 64 << 20 // 64 MiB
-	// maxHistorySize caps the full-history bundle; both repositories are single
-	// digit megabytes today, so this is generous headroom, not a target.
-	maxHistorySize = 512 << 20 // 512 MiB
 )
 
 // Options controls one fetch. Zero values take safe defaults.
@@ -121,8 +118,8 @@ func Fetch(ctx context.Context, opts Options, owner, repo string) (commit string
 	if err != nil {
 		return "", nil, fmt.Errorf("gitbundle: stat bundle: %w", err)
 	}
-	if info.Size() > maxBundleSize {
-		return "", nil, fmt.Errorf("gitbundle: bundle is %d bytes, over the %d-byte limit", info.Size(), maxBundleSize)
+	if info.Size() > limits.MaxBundleBytes {
+		return "", nil, fmt.Errorf("gitbundle: bundle is %d bytes, over the %d-byte limit", info.Size(), limits.MaxBundleBytes)
 	}
 	content, err = os.ReadFile(bundleFile)
 	if err != nil {
@@ -266,8 +263,8 @@ func FetchHistory(ctx context.Context, opts Options, owner, repo string) (commit
 	if err != nil {
 		return "", nil, fmt.Errorf("gitbundle: stat history bundle: %w", err)
 	}
-	if info.Size() > maxHistorySize {
-		return "", nil, fmt.Errorf("gitbundle: history bundle is %d bytes, over the %d-byte limit", info.Size(), maxHistorySize)
+	if info.Size() > limits.MaxHistoryBytes {
+		return "", nil, fmt.Errorf("gitbundle: history bundle is %d bytes, over the %d-byte limit", info.Size(), limits.MaxHistoryBytes)
 	}
 	content, err = os.ReadFile(bundleFile)
 	if err != nil {

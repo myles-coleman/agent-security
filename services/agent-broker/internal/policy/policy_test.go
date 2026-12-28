@@ -73,7 +73,10 @@ func TestEmbeddedShape(t *testing.T) {
 	if p.Default != "deny" {
 		t.Errorf("Default = %q, want %q", p.Default, "deny")
 	}
-	for _, repo := range []string{"nixos", "homelab-cluster"} {
+	for _, repo := range []string{
+		"nixos", "homelab-cluster", "homelab-terraform",
+		"ai-artifacts-vault", "game-panel", "game-proxies",
+	} {
 		r, ok := p.Repos[repo]
 		if !ok {
 			t.Errorf("policy has no entry for repo %q", repo)
@@ -86,13 +89,16 @@ func TestEmbeddedShape(t *testing.T) {
 			t.Errorf("repo %q has an empty deny list", repo)
 		}
 	}
+	if len(p.Repos) != 6 {
+		t.Errorf("len(Repos) = %d, want exactly 6", len(p.Repos))
+	}
 }
 
 // TestUnknownRepo covers FR-20's "unknown repositories are rejected outright".
 func TestUnknownRepo(t *testing.T) {
 	p := mustEmbedded(t)
 
-	for _, repo := range []string{"", "dotfiles", "nixos.git", "Nixos", "homelab", "agent-broker"} {
+	for _, repo := range []string{"", "dotfiles", "nixos.git", "Nixos", "homelab", "agent-broker", "agent-security"} {
 		t.Run(repo, func(t *testing.T) {
 			wantRejection(t, p, repo, "docs/x.md", rules.UnknownRepo)
 		})
@@ -132,6 +138,10 @@ func TestDenyBeatsAllow(t *testing.T) {
 		{"homelab-cluster", "manifests/cluster/kustomization.yaml"},
 		// manifests/cluster/** allows it; the subtree is denied.
 		{"homelab-cluster", "manifests/cluster/cert-manager/deployment.yaml"},
+		// Spec 35 FR-19: the broker and mTLS manifests stay denied.
+		{"homelab-cluster", "manifests/cluster/agent-validator/deployment.yaml"},
+		{"homelab-cluster", "manifests/cluster/agent-publisher/deployment.yaml"},
+		{"homelab-cluster", "manifests/cluster/agent-mtls/issuers.yaml"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.repo+":"+tc.path, func(t *testing.T) {
@@ -223,7 +233,7 @@ func TestMandatoryDenials(t *testing.T) {
 		"manifests/cluster/agent-sandbox/rbac.yaml",
 	}
 
-	// The dangerous-path list applies to both repositories: the homelab repo
+	// The dangerous-path list applies to both original repositories: the homelab repo
 	// must not gain an allow glob that lets one of these through either.
 	for _, repo := range []string{"nixos", "homelab-cluster"} {
 		for _, path := range nixosPaths {
@@ -235,6 +245,66 @@ func TestMandatoryDenials(t *testing.T) {
 	for _, path := range homelabPaths {
 		t.Run("homelab-cluster/"+path, func(t *testing.T) {
 			wantRejection(t, p, "homelab-cluster", path, rules.PathNotAllowed)
+		})
+	}
+}
+
+// TestNewRepositoryPolicy covers spec 35 FR-18/FR-19: exact allow/deny surfaces
+// for the four new repositories plus the tightened homelab-cluster denials.
+func TestNewRepositoryPolicy(t *testing.T) {
+	p := mustEmbedded(t)
+
+	allowed := []struct{ repo, path string }{
+		{"homelab-terraform", "modules/cloudflare/records.tf"},
+		{"homelab-terraform", "docs/ARCHITECTURE.md"},
+		{"homelab-terraform", "README.md"},
+		{"ai-artifacts-vault", "docs/research/note.md"},
+		{"ai-artifacts-vault", "nixos/docs/specs/35-spec-x/35-proofs/35-task-01-proofs.md"},
+		{"ai-artifacts-vault", "nixos/docs/specs/35-spec-x/diagram.png"},
+		{"game-panel", "cmd/game-panel/main.go"},
+		{"game-panel", "internal/httpapi/server.go"},
+		{"game-panel", "docs/operations.md"},
+		{"game-proxies", "ec2/terragrunt.hcl"},
+		{"game-proxies", "games.yaml"},
+		{"game-proxies", "vpc/vpc.tf"},
+	}
+	for _, tc := range allowed {
+		t.Run("allow/"+tc.repo+":"+tc.path, func(t *testing.T) {
+			wantAllowed(t, p, tc.repo, tc.path)
+		})
+	}
+
+	denied := []struct{ repo, path string }{
+		{"homelab-terraform", ".github/workflows/deploy.yaml"},
+		{"homelab-terraform", "bootstrap/oidc.tf"},
+		{"homelab-terraform", "root.hcl"},
+		{"homelab-terraform", "scripts/find-pr.sh"},
+		{"homelab-terraform", "common-inputs.yaml"},
+		{"homelab-terraform", "renovate.json"},
+		{"ai-artifacts-vault", "bin/vault-publish-check"},
+		{"ai-artifacts-vault", ".github/workflows/pr.yaml"},
+		{"ai-artifacts-vault", ".meta/repo-map.json"},
+		{"ai-artifacts-vault", ".index.md"},
+		{"ai-artifacts-vault", "README.yaml"},
+		{"game-panel", ".github/workflows/ci.yaml"},
+		{"game-panel", "Dockerfile"},
+		{"game-panel", "go.mod"},
+		{"game-panel", "go.sum"},
+		{"game-panel", "CODEOWNERS"},
+		{"game-panel", "renovate.json"},
+		{"game-panel", ".github/workflows/actions.lock"},
+		{"game-proxies", ".github/workflows/deploy.yml"},
+		{"game-proxies", "bootstrap/oidc.tf"},
+		{"game-proxies", "root.hcl"},
+		{"game-proxies", "ec2/user-data-template.sh"},
+		{"game-proxies", "terragrunt.lock"},
+		{"homelab-cluster", "manifests/cluster/agent-validator/deployment.yaml"},
+		{"homelab-cluster", "manifests/cluster/agent-publisher/deployment.yaml"},
+		{"homelab-cluster", "manifests/cluster/agent-mtls/issuers.yaml"},
+	}
+	for _, tc := range denied {
+		t.Run("deny/"+tc.repo+":"+tc.path, func(t *testing.T) {
+			wantRejection(t, p, tc.repo, tc.path, rules.PathNotAllowed)
 		})
 	}
 }

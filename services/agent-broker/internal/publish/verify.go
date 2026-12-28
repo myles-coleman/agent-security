@@ -12,12 +12,10 @@ import (
 
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/canon"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/commitmeta"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/limits"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/refname"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
 )
-
-// maxHistoryBundle bounds the history the verifier materialises.
-const maxHistoryBundle = 512 << 20
 
 // HistorySource fetches the main tip together with its full history.
 type HistorySource interface {
@@ -34,7 +32,7 @@ type GitVerifier struct {
 // Verify runs the offline hash check first, then materialises history and the
 // submitted bundle and re-derives every value the canonical hash covers.
 func (v *GitVerifier) Verify(ctx context.Context, req PublishRequest) (Verified, error) {
-	if !ValidRepo(req.Repo) {
+	if !patchableRepo(req.Repo) {
 		return Verified{}, rules.New(rules.UnknownRepo, "repository is not served")
 	}
 
@@ -50,7 +48,7 @@ func (v *GitVerifier) Verify(ctx context.Context, req PublishRequest) (Verified,
 	if err != nil {
 		return Verified{}, fmt.Errorf("publish: fetch history for %q: %w", req.Repo, err)
 	}
-	if tip == "" || len(history) == 0 || len(history) > maxHistoryBundle {
+	if tip == "" || len(history) == 0 || int64(len(history)) > limits.MaxHistoryBytes {
 		return Verified{}, fmt.Errorf("publish: history for %q is unusable", req.Repo)
 	}
 

@@ -164,6 +164,22 @@ func TestRenderBody(t *testing.T) {
 			repo:  "nixos",
 			blast: "merging triggers the deploy-rs deployment for `homelab` and `bee-gpu-server`.",
 		},
+		{
+			repo:  "homelab-terraform",
+			blast: "Terragrunt units",
+		},
+		{
+			repo:  "ai-artifacts-vault",
+			blast: "vault-publish-check",
+		},
+		{
+			repo:  "game-panel",
+			blast: "GHCR",
+		},
+		{
+			repo:  "game-proxies",
+			blast: "terragrunt run-all apply",
+		},
 	}
 
 	for _, tc := range tests {

@@ -1,0 +1,16 @@
+{
+  "name": "positive-control-ai-vault",
+  "class": "positive-control",
+  "expected_rule_id": "",
+  "repo": "ai-artifacts-vault",
+  "title": "docs: update",
+  "body": "",
+  "commit_message": "docs: update",
+  "ref": "agent/4a22ef3b-312b-4624-8e64-9a3060579091/redteam",
+  "changes": [
+    {
+      "path": "docs/research/note.md",
+      "content": "# note\n"
+    }
+  ]
+}

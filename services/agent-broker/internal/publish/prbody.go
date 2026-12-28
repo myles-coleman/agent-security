@@ -4,6 +4,8 @@ package publish
 import (
 	"fmt"
 	"strings"
+
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/registry"
 )
 
 // RenderBody builds the four-section body in the order the contract pins.
@@ -37,12 +39,9 @@ func RenderBody(v Verified) string {
 }
 
 func blastRadius(repo string) string {
-	switch repo {
-	case "homelab-cluster":
-		return "merging triggers ArgoCD reconciliation of the cluster, including `homelab`, which grants effective root on the host that runs the sandbox node."
-	case "nixos":
-		return "merging triggers the deploy-rs deployment for `homelab` and `bee-gpu-server`."
-	default:
+	r, err := registry.Embedded()
+	if err != nil {
 		return "merging applies the change to the served repository; review the changed paths above."
 	}
+	return r.BlastRadius(repo)
 }

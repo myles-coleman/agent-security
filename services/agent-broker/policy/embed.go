@@ -1,7 +1,7 @@
-// Package policyfs embeds the canonical allowlist into the validator image.
+// Package policyfs embeds the canonical repository registry and allowlist into the broker images.
 //
 // The same file is served at GET /v1/policy and read by the manual collector, so
-// there is exactly one allowlist in the system (FR-32).
+// there is exactly one registry/policy in the system (FR-14..FR-17).
 package policyfs
 
 import _ "embed"
