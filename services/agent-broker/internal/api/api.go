@@ -19,12 +19,16 @@ import (
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/identity"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/patch"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/publish"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/refname"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
 )
 
 // Publisher forwards a verified patch to the publisher (FR-33). It is nil when
 // publish is not configured, preserving the Unit 2 behaviour.
 type Publisher interface {
 	Publish(ctx context.Context, req publish.PublishRequest) error
+	PR(ctx context.Context, repo, ref string) (publish.PRInfo, error)
+	Checks(ctx context.Context, repo, ref string) (publish.ChecksReport, error)
 }
 
 // Server wires the bundle cache, identity resolver, policy and patch pipeline
@@ -50,6 +54,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/repos/{repo}/bundle", s.handleBundle)
 	mux.HandleFunc("GET /v1/policy", s.handlePolicy)
+	mux.HandleFunc("GET /v1/repos/{repo}/prs/{slug}/checks", s.handlePRChecks)
 	mux.HandleFunc("POST /v1/patches", s.handlePatches)
 	return mux
 }
@@ -132,6 +137,48 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(s.PolicyYAML)
 }
 
+// handlePRChecks returns read-only CI feedback for the sandbox's own PR. The
+// sandbox identity plus the slug determines the only ref that can be queried.
+func (s *Server) handlePRChecks(w http.ResponseWriter, r *http.Request) {
+	id, err := s.authenticate(r)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, rules.Unauthenticated, "client certificate is not a valid sandbox identity")
+		return
+	}
+	repo := r.PathValue("repo")
+	if !bundle.Patchable(repo) {
+		writeError(w, http.StatusNotFound, rules.UnknownRepo, "repository is not served")
+		return
+	}
+	slug := r.PathValue("slug")
+	ref, err := refname.Build(string(id.SandboxUID), slug)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, rules.InvalidRef, "ref must be agent/<sandbox-uid>/<slug>")
+		return
+	}
+	if s.Publisher == nil {
+		writeError(w, http.StatusBadGateway, rules.PublishUnavailable, "publisher is unavailable")
+		return
+	}
+	report, err := s.Publisher.Checks(r.Context(), repo, ref)
+	if err != nil {
+		if rej, ok := rules.From(err); ok {
+			writeError(w, statusFor(rej.RuleID), rej.RuleID, rej.Reason)
+			return
+		}
+		if s.Log != nil {
+			s.Log.Error("read CI checks", "repo", repo, "err", err)
+		}
+		writeError(w, http.StatusBadGateway, rules.PublishUnavailable, "publisher is unavailable")
+		return
+	}
+	if s.Log != nil {
+		s.Log.Info("request", "request_id", r.Header.Get("X-Request-Id"), "sandbox_uid", string(id.SandboxUID),
+			"repo", repo, "path", r.URL.Path, "decision", "accept", "rule_id", "")
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
 // patchRequest is the POST /v1/patches body (FR-16).
 type patchRequest struct {
 	Repo          string `json:"repo"`
@@ -144,6 +191,9 @@ type patchRequest struct {
 	// the title, because FR-16's body has no ref and FR-30 still requires a
 	// validated agent/<uid>/<slug> shape.
 	Slug string `json:"slug,omitempty"`
+	// Update fast-forwards an existing draft PR on the same slug. It requires
+	// the slug to be supplied and the current PR head to still exist.
+	Update bool `json:"update,omitempty"`
 }
 
 // patchResponse is the 202 body. It has exactly these four keys (FR-16).

@@ -29,6 +29,12 @@ type GitVerifier struct {
 	History HistorySource
 }
 
+// RefHistorySource is the optional history extension used to verify updates
+// whose commit parent is an existing agent branch head instead of main.
+type RefHistorySource interface {
+	FetchHistoryRef(ctx context.Context, repo, ref string) (tip string, bundle []byte, err error)
+}
+
 // Verify runs the offline hash check first, then materialises history and the
 // submitted bundle and re-derives every value the canonical hash covers.
 func (v *GitVerifier) Verify(ctx context.Context, req PublishRequest) (Verified, error) {
@@ -44,7 +50,23 @@ func (v *GitVerifier) Verify(ctx context.Context, req PublishRequest) (Verified,
 	if v.History == nil {
 		return Verified{}, fmt.Errorf("publish: history source is not configured")
 	}
-	tip, history, err := v.History.FetchHistory(ctx, req.Repo)
+	if req.Update {
+		if err := refname.Validate(req.Ref); err != nil {
+			return Verified{}, rules.New(rules.InvalidRef, "ref must be agent/<sandbox-uid>/<slug>")
+		}
+	}
+	var tip string
+	var history []byte
+	var err error
+	if req.Update {
+		refHistory, ok := v.History.(RefHistorySource)
+		if !ok {
+			return Verified{}, fmt.Errorf("publish: ref history source is not configured")
+		}
+		tip, history, err = refHistory.FetchHistoryRef(ctx, req.Repo, req.Ref)
+	} else {
+		tip, history, err = v.History.FetchHistory(ctx, req.Repo)
+	}
 	if err != nil {
 		return Verified{}, fmt.Errorf("publish: fetch history for %q: %w", req.Repo, err)
 	}
@@ -91,6 +113,13 @@ func (v *GitVerifier) Verify(ctx context.Context, req PublishRequest) (Verified,
 	if fetchedTip := strings.TrimSpace(tipOut); fetchedTip != tip {
 		return Verified{}, fmt.Errorf("publish: publisher reported tip %s but the history bundle carries %s", tip, fetchedTip)
 	}
+	if req.Update {
+		if _, err := runGit(ctx, gitBin, repoDir, nil,
+			"-c", "protocol.file.allow=always", "fetch", "--quiet", historyFile,
+			"refs/heads/"+req.Ref+":refs/agent/current"); err != nil {
+			return Verified{}, rules.New(rules.StaleBase, "the agent branch no longer exists")
+		}
+	}
 
 	headsOut, err := runGit(ctx, gitBin, repoDir, nil, "bundle", "list-heads", bundleFile)
 	if err != nil {
@@ -134,15 +163,6 @@ func (v *GitVerifier) Verify(ctx context.Context, req PublishRequest) (Verified,
 		return Verified{}, rules.New(rules.HashMismatch, "the bundle agent ref does not name a commit")
 	}
 
-	// Exactly one new commit on top of the served main tip.
-	countOut, err := runGit(ctx, gitBin, repoDir, nil, "rev-list", "--count", tip+".."+commit)
-	if err != nil {
-		return Verified{}, rules.New(rules.HashMismatch, "the agent commit is not part of main's history")
-	}
-	if strings.TrimSpace(countOut) != "1" {
-		return Verified{}, rules.New(rules.HashMismatch, "the bundle must add exactly one commit")
-	}
-
 	parentsOut, err := runGit(ctx, gitBin, repoDir, nil, "rev-list", "--parents", "-n", "1", commit)
 	if err != nil {
 		return Verified{}, err
@@ -152,6 +172,33 @@ func (v *GitVerifier) Verify(ctx context.Context, req PublishRequest) (Verified,
 		return Verified{}, rules.New(rules.HashMismatch, "the agent commit must have exactly one parent")
 	}
 	base := parents[1]
+
+	if req.Update {
+		currentOut, err := runGit(ctx, gitBin, repoDir, nil, "rev-parse", "refs/agent/current")
+		if err != nil {
+			return Verified{}, err
+		}
+		current := strings.TrimSpace(currentOut)
+		if base != current {
+			return Verified{}, rules.New(rules.StaleBase, "the update is not a fast-forward of the existing agent branch")
+		}
+		countOut, err := runGit(ctx, gitBin, repoDir, nil, "rev-list", "--count", current+".."+commit)
+		if err != nil {
+			return Verified{}, err
+		}
+		if strings.TrimSpace(countOut) != "1" {
+			return Verified{}, rules.New(rules.HashMismatch, "the update must add exactly one commit")
+		}
+	} else {
+		// Exactly one new commit on top of the served main tip.
+		countOut, err := runGit(ctx, gitBin, repoDir, nil, "rev-list", "--count", tip+".."+commit)
+		if err != nil {
+			return Verified{}, rules.New(rules.HashMismatch, "the agent commit is not part of main's history")
+		}
+		if strings.TrimSpace(countOut) != "1" {
+			return Verified{}, rules.New(rules.HashMismatch, "the bundle must add exactly one commit")
+		}
+	}
 
 	messageOut, err := runGit(ctx, gitBin, repoDir, nil, "show", "-s", "--format=%B", commit)
 	if err != nil {
@@ -166,6 +213,9 @@ func (v *GitVerifier) Verify(ctx context.Context, req PublishRequest) (Verified,
 	}
 	if meta.Repo != req.Repo || meta.Ref != ref {
 		return Verified{}, rules.New(rules.HashMismatch, "the commit metadata disagrees with the request or the bundle ref")
+	}
+	if req.Update && req.Ref != ref {
+		return Verified{}, rules.New(rules.HashMismatch, "the update ref does not match the commit metadata")
 	}
 
 	treeOut, err := runGit(ctx, gitBin, repoDir, nil, "rev-parse", commit+"^{tree}")
@@ -182,7 +232,16 @@ func (v *GitVerifier) Verify(ctx context.Context, req PublishRequest) (Verified,
 		return Verified{}, rules.New(rules.HashMismatch, "canonical hash does not match the verified commit")
 	}
 
-	files, err := changedFiles(ctx, gitBin, repoDir, base, commit)
+	diffBase := base
+	if req.Update {
+		// Keep the PR summary describing the whole PR, not just the update commit.
+		mergeBaseOut, err := runGit(ctx, gitBin, repoDir, nil, "merge-base", tip, commit)
+		if err != nil {
+			return Verified{}, rules.New(rules.StaleBase, "the update branch no longer shares history with main")
+		}
+		diffBase = strings.TrimSpace(mergeBaseOut)
+	}
+	files, err := changedFiles(ctx, gitBin, repoDir, diffBase, commit)
 	if err != nil {
 		return Verified{}, err
 	}

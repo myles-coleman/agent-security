@@ -7,6 +7,12 @@ the repositories that deploy them.
   policy enforcement, verified commit bundles, and draft PR publication. Its embedded
   seven-repository registry (`policy/repos.yaml`, spec 35) is the single source for served
   and patchable repositories, path globs, and PR blast-radius text.
+- Agents can read bounded CI feedback for their own draft PR at
+  `GET /v1/repos/{repo}/prs/{slug}/checks` (check runs, annotations, redacted failed-job
+  log tails) and fast-forward their existing PR branch by resubmitting `POST /v1/patches`
+  with the same `slug` and `"update": true`. The publisher App needs `checks:read` and
+  `actions:read` for CI feedback, in addition to its `contents:write`,
+  `pull_requests:write`, and `metadata:read` permissions.
 
 ## Layout
 

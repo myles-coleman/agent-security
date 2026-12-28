@@ -149,6 +149,7 @@ func main() {
 		Fetcher: gitFetcher,
 		History: gitFetcher,
 		Publish: service,
+		CI:      &publish.CIService{GitHub: rest, Log: logger},
 		Audit:   auditLogger,
 		Log:     logger,
 	}).Handler()
@@ -236,6 +237,16 @@ func (h historySource) FetchHistory(ctx context.Context, repo string) (string, [
 	opts := h.opts
 	opts.Token = tok.Value
 	return gitbundle.FetchHistory(ctx, opts, h.owner, repo)
+}
+
+func (h historySource) FetchHistoryRef(ctx context.Context, repo, ref string) (string, []byte, error) {
+	tok, err := h.tokens.InstallationToken(ctx, h.owner, repo, map[string]string{"contents": "read"})
+	if err != nil {
+		return "", nil, err
+	}
+	opts := h.opts
+	opts.Token = tok.Value
+	return gitbundle.FetchHistoryRef(ctx, opts, h.owner, repo, ref)
 }
 
 // appTokens adapts the App client to the publisher's TokenSource. It resolves the

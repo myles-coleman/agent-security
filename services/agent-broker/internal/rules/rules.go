@@ -27,6 +27,7 @@ const (
 	HashMismatch       = "hash-mismatch"
 	QuotaExceeded      = "quota-exceeded"
 	BranchExists       = "branch-exists"
+	PRNotFound         = "pr-not-found"
 	PublishUnavailable = "publish-unavailable"
 	PublishFailed      = "publish-failed"
 )

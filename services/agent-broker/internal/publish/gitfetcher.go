@@ -26,3 +26,10 @@ func (g GitFetcher) FetchHistory(ctx context.Context, repo, token string) (strin
 	opts.Token = token
 	return gitbundle.FetchHistory(ctx, opts, g.Owner, repo)
 }
+
+// FetchHistoryRef implements RefHistoryFetcher with the same credential.
+func (g GitFetcher) FetchHistoryRef(ctx context.Context, repo, ref, token string) (string, []byte, error) {
+	opts := g.Opts
+	opts.Token = token
+	return gitbundle.FetchHistoryRef(ctx, opts, g.Owner, repo, ref)
+}

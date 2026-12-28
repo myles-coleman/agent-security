@@ -1,6 +1,7 @@
 package ghttp
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -127,6 +128,42 @@ func (h *restHarness) handle(w http.ResponseWriter, r *http.Request) {
 
 	case r.Method == http.MethodPatch && r.URL.Path == "/repos/"+restOwner+"/"+restRepo+"/pulls/9":
 		writeRESTJSON(w, http.StatusOK, map[string]any{})
+
+	case r.Method == http.MethodGet &&
+		r.URL.Path == "/repos/"+restOwner+"/"+restRepo+"/commits/head123/check-runs":
+		writeRESTJSON(w, http.StatusOK, map[string]any{
+			"total_count": 1,
+			"check_runs": []any{map[string]any{
+				"id": 101, "name": "verify", "status": "completed", "conclusion": "failure",
+				"details_url": "https://github.com/myles-coleman/nixos/actions/runs/55/job/202",
+				"html_url":    "https://github.com/myles-coleman/nixos/runs/55",
+				"output": map[string]any{
+					"title": "failed", "summary": "tests failed", "annotations_count": 1,
+				},
+			}},
+		})
+
+	case r.Method == http.MethodGet &&
+		r.URL.Path == "/repos/"+restOwner+"/"+restRepo+"/check-runs/101/annotations":
+		writeRESTJSON(w, http.StatusOK, []any{map[string]any{
+			"path": "docs/a.txt", "start_line": 1, "end_line": 1,
+			"annotation_level": "failure", "title": "test", "message": "bad line",
+		}})
+
+	case r.Method == http.MethodGet &&
+		r.URL.Path == "/repos/"+restOwner+"/"+restRepo+"/actions/jobs/202/logs":
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		f, err := zw.Create("job.txt")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_, _ = f.Write([]byte("line one\nline two\n"))
+		_ = zw.Close()
+		w.Header().Set("Content-Type", "application/zip")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(buf.Bytes())
 
 	case r.Method == http.MethodDelete &&
 		strings.HasPrefix(r.URL.Path, "/repos/"+restOwner+"/"+restRepo+"/git/refs/heads/agent/"):

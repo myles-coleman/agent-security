@@ -323,3 +323,38 @@ func (f *HTTPFetcher) FetchHistory(ctx context.Context, repo string) (string, []
 	}
 	return b.Commit, b.Content, nil
 }
+
+// RefHistoryFetcher requests full history that additionally contains a named
+// agent branch, for verifying a fast-forward PR update.
+type RefHistoryFetcher interface {
+	FetchHistoryRef(ctx context.Context, repo, ref string) (commit string, content []byte, err error)
+}
+
+// FetchHistoryRef implements RefHistoryFetcher.
+func (f *HTTPFetcher) FetchHistoryRef(ctx context.Context, repo, ref string) (string, []byte, error) {
+	endpoint := strings.TrimRight(f.baseURL, "/") + f.pathPrefix + url.PathEscape(repo) + "?ref=" + url.QueryEscape(ref)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", nil, fmt.Errorf("bundle: build request for %q: %w", repo, err)
+	}
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return "", nil, fmt.Errorf("bundle: fetch %q history: %w", repo, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", nil, fmt.Errorf("bundle: publisher returned status %d for %q history", resp.StatusCode, repo)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limits.MaxHistoryBytes+1))
+	if err != nil {
+		return "", nil, fmt.Errorf("bundle: read %q history: %w", repo, err)
+	}
+	if int64(len(body)) > limits.MaxHistoryBytes {
+		return "", nil, fmt.Errorf("bundle: history for %q exceeds the %d-byte limit", repo, limits.MaxHistoryBytes)
+	}
+	commit := resp.Header.Get("X-Bundle-Commit")
+	if !validCommitSHA(commit) {
+		return "", nil, errors.New("bundle: publisher returned a missing or malformed commit")
+	}
+	return commit, body, nil
+}
