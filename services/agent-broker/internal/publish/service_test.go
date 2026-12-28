@@ -180,6 +180,10 @@ func TestRenderBody(t *testing.T) {
 			repo:  "game-proxies",
 			blast: "terragrunt run-all apply",
 		},
+		{
+			repo:  "mexico-trip",
+			blast: "arm64 image to GHCR",
+		},
 	}
 
 	for _, tc := range tests {
