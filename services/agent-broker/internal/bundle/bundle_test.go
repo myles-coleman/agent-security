@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// TestValidRepo pins the addressable set to exactly the six registry
+// TestValidRepo pins the addressable set to exactly the seven registry
 // repositories (spec 35, FR-14/FR-15).
 func TestValidRepo(t *testing.T) {
 	tests := []struct {
@@ -24,6 +24,7 @@ func TestValidRepo(t *testing.T) {
 		{repo: "ai-artifacts-vault", want: true},
 		{repo: "game-panel", want: true},
 		{repo: "game-proxies", want: true},
+		{repo: "mexico-trip", want: true},
 		{repo: "", want: false},
 		{repo: "nixos.git", want: false},
 		{repo: "Nixos", want: false},

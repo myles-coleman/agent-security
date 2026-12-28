@@ -12,6 +12,7 @@ var wantRepos = []string{
 	"game-proxies",
 	"homelab-cluster",
 	"homelab-terraform",
+	"mexico-trip",
 	"nixos",
 }
 
@@ -84,6 +85,7 @@ func TestBlastRadiusPerRepo(t *testing.T) {
 		"ai-artifacts-vault": "vault-write",
 		"game-panel":         "GHCR",
 		"game-proxies":       "terragrunt run-all apply",
+		"mexico-trip":        "arm64 image",
 	}
 	for repo, want := range checks {
 		if got := r.BlastRadius(repo); !strings.Contains(got, want) {

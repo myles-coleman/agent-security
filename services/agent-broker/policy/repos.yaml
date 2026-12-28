@@ -189,3 +189,30 @@ repos:
       - "**/_backend.tf"
       - "**/_provider.tf"
       - "**/.terragrunt-cache/**"
+
+  mexico-trip:
+    served: true
+    patchable: true
+    blast_radius: |
+      Merging to `main` runs the CI test/build workflow and publishes a new
+      arm64 image to GHCR; deployment is not automatic and the cluster manifest
+      digest must be repinned separately.
+    allow:
+      - "src/**"
+      - "tests/**"
+      - "static/**"
+      - "docs/**"
+      - "server.js"
+      - "README.md"
+      - "AGENTS.md"
+    deny:
+      - ".github/**"
+      - ".dockerignore"
+      - ".gitignore"
+      - "Dockerfile"
+      - "package.json"
+      - "package-lock.json"
+      - "renovate.json"
+      - "**/actions.lock"
+      - "jsconfig.json"
+      - "vite.config.js"

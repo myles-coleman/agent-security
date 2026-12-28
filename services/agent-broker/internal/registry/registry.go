@@ -1,4 +1,4 @@
-// Package registry parses the embedded six-repository registry (spec 35,
+// Package registry parses the embedded seven-repository registry (spec 35,
 // FR-14..FR-20). The registry is the single source of truth for served and
 // patchable repositories, path-policy globs, and PR blast-radius text.
 package registry

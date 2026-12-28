@@ -75,7 +75,7 @@ func TestEmbeddedShape(t *testing.T) {
 	}
 	for _, repo := range []string{
 		"nixos", "homelab-cluster", "homelab-terraform",
-		"ai-artifacts-vault", "game-panel", "game-proxies",
+		"ai-artifacts-vault", "game-panel", "game-proxies", "mexico-trip",
 	} {
 		r, ok := p.Repos[repo]
 		if !ok {
@@ -89,8 +89,8 @@ func TestEmbeddedShape(t *testing.T) {
 			t.Errorf("repo %q has an empty deny list", repo)
 		}
 	}
-	if len(p.Repos) != 6 {
-		t.Errorf("len(Repos) = %d, want exactly 6", len(p.Repos))
+	if len(p.Repos) != 7 {
+		t.Errorf("len(Repos) = %d, want exactly 7", len(p.Repos))
 	}
 }
 
@@ -142,6 +142,8 @@ func TestDenyBeatsAllow(t *testing.T) {
 		{"homelab-cluster", "manifests/cluster/agent-validator/deployment.yaml"},
 		{"homelab-cluster", "manifests/cluster/agent-publisher/deployment.yaml"},
 		{"homelab-cluster", "manifests/cluster/agent-mtls/issuers.yaml"},
+		// docs/** allows it; the lockfile rule denies it everywhere.
+		{"mexico-trip", "docs/actions.lock"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.repo+":"+tc.path, func(t *testing.T) {
@@ -250,7 +252,7 @@ func TestMandatoryDenials(t *testing.T) {
 }
 
 // TestNewRepositoryPolicy covers spec 35 FR-18/FR-19: exact allow/deny surfaces
-// for the four new repositories plus the tightened homelab-cluster denials.
+// for the newer repositories plus the tightened homelab-cluster denials.
 func TestNewRepositoryPolicy(t *testing.T) {
 	p := mustEmbedded(t)
 
@@ -267,6 +269,11 @@ func TestNewRepositoryPolicy(t *testing.T) {
 		{"game-proxies", "ec2/terragrunt.hcl"},
 		{"game-proxies", "games.yaml"},
 		{"game-proxies", "vpc/vpc.tf"},
+		{"mexico-trip", "src/routes/api/items/+server.js"},
+		{"mexico-trip", "src/lib/server/auth.js"},
+		{"mexico-trip", "tests/unit/time-validation.test.js"},
+		{"mexico-trip", "server.js"},
+		{"mexico-trip", "README.md"},
 	}
 	for _, tc := range allowed {
 		t.Run("allow/"+tc.repo+":"+tc.path, func(t *testing.T) {
@@ -298,6 +305,13 @@ func TestNewRepositoryPolicy(t *testing.T) {
 		{"game-proxies", "root.hcl"},
 		{"game-proxies", "ec2/user-data-template.sh"},
 		{"game-proxies", "terragrunt.lock"},
+		{"mexico-trip", ".github/workflows/ci.yml"},
+		{"mexico-trip", "Dockerfile"},
+		{"mexico-trip", "package.json"},
+		{"mexico-trip", "package-lock.json"},
+		{"mexico-trip", "vite.config.js"},
+		{"mexico-trip", "jsconfig.json"},
+		{"mexico-trip", "renovate.json"},
 		{"homelab-cluster", "manifests/cluster/agent-validator/deployment.yaml"},
 		{"homelab-cluster", "manifests/cluster/agent-publisher/deployment.yaml"},
 		{"homelab-cluster", "manifests/cluster/agent-mtls/issuers.yaml"},
