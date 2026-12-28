@@ -338,6 +338,7 @@ func TestAllowedSurface(t *testing.T) {
 		{"homelab-cluster", "docs/x.md"},
 		{"homelab-cluster", "manifests/cluster/newsvc/deployment.yaml"},
 		{"homelab-cluster", "manifests/cluster/newsvc/namespace.yaml"},
+		{"homelab-cluster", "manifests/dist/authentik/ConfigMap_authentik_authentik-error-page.yaml"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.repo+":"+tc.path, func(t *testing.T) {

@@ -58,6 +58,7 @@ repos:
     allow:
       - "docs/**"
       - "manifests/cluster/**"
+      - "manifests/dist/**"
     deny:
       # FR-21 mandatory denials, verbatim.
       - "manifests/cluster/kustomization.yaml"
