@@ -93,6 +93,21 @@ func (l *Limiter) Check(ctx context.Context, repo, sandboxUID string, bundleByte
 		}
 	}
 
+	return l.checkWindow(sandboxUID, bundleBytes)
+}
+
+// CheckUpdate enforces the same byte and per-sandbox window limits for a
+// fast-forward update, while deliberately skipping the open-PR ceiling: an
+// update operates on a PR that is already counted and must not fail merely
+// because that PR is one of the repo's open agent PRs.
+func (l *Limiter) CheckUpdate(sandboxUID string, bundleBytes int) error {
+	if bundleBytes > l.Limits.MaxBundleBytes {
+		return rules.New(rules.QuotaExceeded, "bundle exceeds the per-request byte limit")
+	}
+	return l.checkWindow(sandboxUID, bundleBytes)
+}
+
+func (l *Limiter) checkWindow(sandboxUID string, bundleBytes int) error {
 	now := l.now()
 	cutoff := now.Add(-l.Limits.PublishWindow)
 

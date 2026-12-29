@@ -33,3 +33,6 @@ go test ./test/redteam -run 'TestRedTeam|TestCorpusCompleteness' -v
   registry and validator policy) without an explicit policy review.
 - Do not add write credentials for the agent's GitHub App to this repository.
   This repository is outside the agent's writable loop.
+- CI feedback stays read-only and broker-mediated: the sandbox never receives a GitHub
+  token. New CI/update endpoints must scope by the mTLS sandbox UID and agent ref and
+  keep GitHub credentials in the publisher.

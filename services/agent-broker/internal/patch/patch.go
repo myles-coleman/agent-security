@@ -78,6 +78,17 @@ type Request struct {
 	CommitMessage string
 	Patch         []byte
 	SandboxUID    string
+	// UpdateParent, when non-empty, asks for a fast-forward update of an
+	// existing agent branch. The new commit is based on BaseCommit for patch
+	// application but created with UpdateParent as its parent, so the publisher
+	// can push it without force.
+	UpdateParent string
+}
+
+// RefHistoryFetcher is the optional history source extension used for updates.
+// It returns main history plus the named agent branch.
+type RefHistoryFetcher interface {
+	FetchHistoryRef(ctx context.Context, repo, ref string) (commit string, content []byte, err error)
 }
 
 // Result is a verified commit.
@@ -134,7 +145,18 @@ func (a *Applier) Apply(ctx context.Context, req Request) (Result, error) {
 		return Result{}, rules.New(rules.InvalidRef, "ref must be agent/<sandbox-uid>/<slug>")
 	}
 
-	tip, history, err := a.History.FetchHistory(ctx, req.Repo)
+	var tip string
+	var history []byte
+	var err error
+	if req.UpdateParent != "" {
+		refHistory, ok := a.History.(RefHistoryFetcher)
+		if !ok {
+			return Result{}, errors.New("patch: update history fetcher is not configured")
+		}
+		tip, history, err = refHistory.FetchHistoryRef(ctx, req.Repo, req.Ref)
+	} else {
+		tip, history, err = a.History.FetchHistory(ctx, req.Repo)
+	}
 	if err != nil {
 		return Result{}, fmt.Errorf("patch: fetch history for %q: %w", req.Repo, err)
 	}
@@ -188,6 +210,23 @@ func (a *Applier) Apply(ctx context.Context, req Request) (Result, error) {
 				fmt.Sprintf("base_commit is not an ancestor of main; the current tip is %s", fetchedTip))
 		}
 		return Result{}, err
+	}
+
+	// Update commits are created with the current PR head as parent, so that
+	// object must be present and still match the head the API observed.
+	if req.UpdateParent != "" {
+		if _, err := runGit(ctx, gitBin, repoDir, nil,
+			"-c", "protocol.file.allow=always", "fetch", "--quiet", historyFile,
+			"refs/heads/"+req.Ref+":refs/agent/pr-head"); err != nil {
+			return Result{}, rules.New(rules.StaleBase, "the agent branch no longer exists")
+		}
+		headOut, err := runGit(ctx, gitBin, repoDir, nil, "rev-parse", "refs/agent/pr-head")
+		if err != nil {
+			return Result{}, err
+		}
+		if strings.TrimSpace(headOut) != req.UpdateParent {
+			return Result{}, rules.New(rules.StaleBase, "the pull request head moved; re-read the PR and retry")
+		}
 	}
 
 	if _, err := runGit(ctx, gitBin, repoDir, nil, "checkout", "--quiet", "--detach", req.BaseCommit); err != nil {
@@ -272,13 +311,51 @@ func (a *Applier) Apply(ctx context.Context, req Request) (Result, error) {
 	}
 	message := strings.TrimRight(req.CommitMessage, "\n") + "\n\n" + trailer
 
-	if _, err := runGitEnv(ctx, gitBin, repoDir, env,
-		"-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-		"commit", "--quiet", "-m", message); err != nil {
-		return Result{}, err
+	commitParent := req.BaseCommit
+	if req.UpdateParent != "" {
+		commitParent = req.UpdateParent
 	}
 
-	countOut, err := runGit(ctx, gitBin, repoDir, nil, "rev-list", "--count", req.BaseCommit+"..HEAD")
+	var commitSHA, treeSHA string
+	if req.UpdateParent == "" {
+		if _, err := runGitEnv(ctx, gitBin, repoDir, env,
+			"-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+			"commit", "--quiet", "-m", message); err != nil {
+			return Result{}, err
+		}
+		commitSHA, err = runGit(ctx, gitBin, repoDir, nil, "rev-parse", "HEAD")
+		if err != nil {
+			return Result{}, err
+		}
+		treeSHA, err = runGit(ctx, gitBin, repoDir, nil, "rev-parse", "HEAD^{tree}")
+		if err != nil {
+			return Result{}, err
+		}
+	} else {
+		// The patched tree is staged; commit-tree lets the parent be the current
+		// PR head while keeping the deterministic author/committer identity.
+		treeOut, err := runGitEnv(ctx, gitBin, repoDir, env, "write-tree")
+		if err != nil {
+			return Result{}, err
+		}
+		treeSHA = strings.TrimSpace(treeOut)
+		commitOut, err := runGitInputEnv(ctx, gitBin, repoDir, env, []byte(message),
+			"commit-tree", treeSHA, "-p", commitParent)
+		if err != nil {
+			return Result{}, err
+		}
+		commitSHA = strings.TrimSpace(commitOut)
+		if _, err := runGit(ctx, gitBin, repoDir, nil,
+			"update-ref", "refs/agent/update", commitSHA); err != nil {
+			return Result{}, err
+		}
+		if _, err := runGit(ctx, gitBin, repoDir, nil,
+			"checkout", "--quiet", "--detach", "refs/agent/update"); err != nil {
+			return Result{}, err
+		}
+	}
+
+	countOut, err := runGit(ctx, gitBin, repoDir, nil, "rev-list", "--count", commitParent+"..HEAD")
 	if err != nil {
 		return Result{}, err
 	}
@@ -293,16 +370,7 @@ func (a *Applier) Apply(ctx context.Context, req Request) (Result, error) {
 		return Result{}, errors.New("patch: created commit is not a single-parent commit")
 	}
 
-	commitSHA, err := runGit(ctx, gitBin, repoDir, nil, "rev-parse", "HEAD")
-	if err != nil {
-		return Result{}, err
-	}
-	treeSHA, err := runGit(ctx, gitBin, repoDir, nil, "rev-parse", "HEAD^{tree}")
-	if err != nil {
-		return Result{}, err
-	}
-
-	// FR-28/FR-34: a thin bundle of exactly the new commit, with base as
+	// FR-28/FR-34: a thin bundle of exactly the new commit, with the parent as
 	// prerequisite, exposed under the agent ref the publisher will read and
 	// HEAD for the existing bundle/tooling contract.
 	agentRef := "refs/heads/" + req.Ref
@@ -311,7 +379,7 @@ func (a *Applier) Apply(ctx context.Context, req Request) (Result, error) {
 	}
 	bundleFile := filepath.Join(scratch, "out.bundle")
 	if _, err := runGit(ctx, gitBin, repoDir, nil,
-		"bundle", "create", bundleFile, agentRef, "HEAD", "^"+req.BaseCommit); err != nil {
+		"bundle", "create", bundleFile, agentRef, "HEAD", "^"+commitParent); err != nil {
 		return Result{}, err
 	}
 	content, err := os.ReadFile(bundleFile)
@@ -502,6 +570,24 @@ func runGitInput(ctx context.Context, gitBin, dir string, env []string, stdin []
 // runGitEnv is runGit with extra environment variables (commit identity).
 func runGitEnv(ctx context.Context, gitBin, dir string, env []string, args ...string) (string, error) {
 	return runGit(ctx, gitBin, dir, env, args...)
+}
+
+// runGitInputEnv is runGitInput with extra environment variables.
+func runGitInputEnv(ctx context.Context, gitBin, dir string, env []string, stdin []byte, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, gitBin, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin = bytes.NewReader(stdin)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("patch: git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	if msg := strings.TrimSpace(stderr.String()); msg != "" {
+		return "", fmt.Errorf("patch: git %s wrote to stderr: %s", strings.Join(args, " "), msg)
+	}
+	return stdout.String(), nil
 }
 
 var ErrNotImplemented = errors.New("patch: not implemented")

@@ -180,3 +180,43 @@ func TestClientPublishRequestBody(t *testing.T) {
 		t.Errorf("decoded canonical_hash = %q, want %q", decoded.CanonicalHash, req.CanonicalHash)
 	}
 }
+
+func TestClientPRAndChecksDecode(t *testing.T) {
+	var paths []string
+	c := newPublisherClient(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path+"?"+r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/internal/pr/nixos":
+			_ = json.NewEncoder(w).Encode(PRInfo{Number: 4, HeadSHA: "abc"})
+		case "/internal/ci/nixos":
+			_ = json.NewEncoder(w).Encode(ChecksReport{Repo: "nixos", Ref: "agent/u/s", Checks: []CheckInfo{{Name: "test"}}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	pr, err := c.PR(context.Background(), "nixos", "agent/u/s")
+	if err != nil || pr.Number != 4 || pr.HeadSHA != "abc" {
+		t.Fatalf("PR = %+v, err=%v", pr, err)
+	}
+	report, err := c.Checks(context.Background(), "nixos", "agent/u/s")
+	if err != nil || len(report.Checks) != 1 {
+		t.Fatalf("Checks = %+v, err=%v", report, err)
+	}
+	if len(paths) != 2 || !strings.Contains(paths[0], "ref=agent%2Fu%2Fs") {
+		t.Errorf("paths = %v", paths)
+	}
+}
+
+func TestClientPRStructuredNotFound(t *testing.T) {
+	c := newPublisherClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"rule_id":"pr-not-found","reason":"no open PR"}`)
+	})
+	_, err := c.PR(context.Background(), "nixos", "agent/u/s")
+	var rej *rules.Rejection
+	if !errors.As(err, &rej) || rej.RuleID != rules.PRNotFound {
+		t.Fatalf("err = %v, want pr-not-found rejection", err)
+	}
+}

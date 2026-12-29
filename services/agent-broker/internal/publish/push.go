@@ -12,6 +12,7 @@ import (
 
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/gitbundle"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/refname"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
 )
 
 // GitPusher pushes with a single installation token.
@@ -25,6 +26,20 @@ type GitPusher struct {
 // pushes only refs/heads/<ref>. It never force-pushes and never pushes another
 // ref.
 func (g *GitPusher) Push(ctx context.Context, repo, ref, commitSHA string, bundle []byte) error {
+	return g.push(ctx, repo, ref, "", commitSHA, bundle, false)
+}
+
+// PushUpdate fast-forwards an existing agent branch from expectedHead to
+// commitSHA. It fetches the branch history, verifies the remote tip still equals
+// expectedHead, and uses a normal (non-force) push.
+func (g *GitPusher) PushUpdate(ctx context.Context, repo, ref, expectedHead, commitSHA string, bundle []byte) error {
+	if expectedHead == "" || !validObjectID(expectedHead) {
+		return fmt.Errorf("publish: expected head is not an object name")
+	}
+	return g.push(ctx, repo, ref, expectedHead, commitSHA, bundle, true)
+}
+
+func (g *GitPusher) push(ctx context.Context, repo, ref, expectedHead, commitSHA string, bundle []byte, update bool) error {
 	if err := refname.Validate(ref); err != nil {
 		return fmt.Errorf("publish: invalid agent ref: %w", err)
 	}
@@ -44,7 +59,13 @@ func (g *GitPusher) Push(ctx context.Context, repo, ref, commitSHA string, bundl
 
 	opts := g.Opts
 	opts.Token = tok.Value
-	tip, history, err := gitbundle.FetchHistory(ctx, opts, g.Owner, repo)
+	var tip string
+	var history []byte
+	if update {
+		tip, history, err = gitbundle.FetchHistoryRef(ctx, opts, g.Owner, repo, ref)
+	} else {
+		tip, history, err = gitbundle.FetchHistory(ctx, opts, g.Owner, repo)
+	}
 	if err != nil {
 		return fmt.Errorf("publish: fetch history for %q: %w", repo, err)
 	}
@@ -90,6 +111,20 @@ func (g *GitPusher) Push(ctx context.Context, repo, ref, commitSHA string, bundl
 	}
 	if fetchedTip := strings.TrimSpace(tipOut); fetchedTip != tip {
 		return fmt.Errorf("publish: publisher reported tip %s but the history bundle carries %s", tip, fetchedTip)
+	}
+	if update {
+		if _, err := runGit(ctx, gitBin, repoDir, nil,
+			"-c", "protocol.file.allow=always", "fetch", "--quiet", historyFile,
+			"refs/heads/"+ref+":refs/agent/current"); err != nil {
+			return rules.New(rules.PRNotFound, "the agent branch no longer exists")
+		}
+		currentOut, err := runGit(ctx, gitBin, repoDir, nil, "rev-parse", "refs/agent/current")
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(currentOut) != expectedHead {
+			return rules.New(rules.StaleBase, "the pull request head moved; re-read the PR and retry")
+		}
 	}
 
 	refspec := "refs/heads/" + ref + ":refs/agent/incoming"

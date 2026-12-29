@@ -25,6 +25,9 @@ type PublishRequest struct {
 	Bundle        []byte `json:"bundle"`
 	BundleSHA256  string `json:"bundle_sha256"`
 	CanonicalHash string `json:"canonical_hash"`
+	// Update asks for a fast-forward update of an existing draft PR on Ref.
+	Update bool   `json:"update,omitempty"`
+	Ref    string `json:"ref,omitempty"`
 }
 
 // Change is one path changed by the agent commit.
@@ -70,6 +73,9 @@ type Verifier interface {
 // Pusher pushes exactly one commit to exactly one agent ref (FR-35, FR-40).
 type Pusher interface {
 	Push(ctx context.Context, repo, ref, commitSHA string, bundle []byte) error
+	// PushUpdate fast-forwards an existing agent ref from expectedHead to
+	// commitSHA. It must reject a branch whose tip is not expectedHead.
+	PushUpdate(ctx context.Context, repo, ref, expectedHead, commitSHA string, bundle []byte) error
 }
 
 // GitHub is the narrow REST surface the service needs (FR-39, FR-40).
@@ -77,6 +83,7 @@ type GitHub interface {
 	ListOpenAgentPRs(ctx context.Context, repo string) ([]PullRequest, error)
 	FindOpenPRByHead(ctx context.Context, repo, ref string) (*PullRequest, error)
 	CreateDraftPR(ctx context.Context, repo string, in DraftPR) (PullRequest, error)
+	UpdateDraftPR(ctx context.Context, repo string, number int, in DraftPR) error
 	ClosePR(ctx context.Context, repo string, number int) error
 	DeleteBranch(ctx context.Context, repo, ref string) error
 	Login(ctx context.Context) (string, error)
@@ -86,6 +93,10 @@ type GitHub interface {
 type PullRequest struct {
 	Number    int
 	Head      string // refs/heads/agent/...
+	HeadSHA   string
+	BaseSHA   string
+	URL       string
+	State     string
 	Author    string
 	CreatedAt time.Time
 	Draft     bool
@@ -126,12 +137,18 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (Result, erro
 	if s.Quotas != nil && len(req.Bundle) > s.Quotas.Limits.MaxBundleBytes {
 		return Result{}, rules.New(rules.QuotaExceeded, "bundle exceeds the per-request byte limit")
 	}
+	if req.Update && strings.TrimSpace(req.Ref) == "" {
+		return Result{}, rules.New(rules.BadRequest, "ref is required for an update")
+	}
 
 	verified, err := s.Verifier.Verify(ctx, req)
 	if err != nil {
 		return Result{}, err
 	}
 
+	if req.Update {
+		return s.publishUpdate(ctx, req, verified)
+	}
 	if s.Quotas != nil {
 		if err := s.Quotas.Check(ctx, verified.Repo, sandboxUID(verified.Ref), len(req.Bundle)); err != nil {
 			return Result{}, err
@@ -187,6 +204,70 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (Result, erro
 		Number:        created.Number,
 		Ref:           ref,
 		URL:           fmt.Sprintf("https://github.com/%s/%s/pull/%d", s.Owner, verified.Repo, created.Number),
+		CommitSHA:     verified.CommitSHA,
+		SandboxUID:    sandboxUID(verified.Ref),
+		BaseCommit:    verified.BaseCommit,
+		TreeSHA:       verified.TreeSHA,
+		BundleSHA256:  verified.BundleSHA256,
+		CanonicalHash: verified.CanonicalHash,
+	}, nil
+}
+
+// publishUpdate fast-forwards the existing agent PR branch. It never creates a
+// new PR, never force-pushes, and rejects a branch whose head moved after the
+// validator prepared the update.
+func (s *Service) publishUpdate(ctx context.Context, req PublishRequest, verified Verified) (Result, error) {
+	ref := "refs/heads/" + verified.Ref
+	if req.Ref != verified.Ref {
+		return Result{}, rules.New(rules.BadRequest, "update ref does not match the submitted commit")
+	}
+	if s.Quotas != nil {
+		if err := s.Quotas.CheckUpdate(sandboxUID(verified.Ref), len(req.Bundle)); err != nil {
+			return Result{}, err
+		}
+	}
+	existing, err := s.GitHub.FindOpenPRByHead(ctx, verified.Repo, ref)
+	if err != nil {
+		return Result{}, fmt.Errorf("publish: find open pull request: %w", err)
+	}
+	if existing == nil {
+		return Result{}, rules.New(rules.PRNotFound, "no open pull request exists for this ref")
+	}
+	if existing.HeadSHA != "" && existing.HeadSHA != verified.BaseCommit {
+		return Result{}, rules.New(rules.StaleBase, "the pull request head changed; re-read the PR and retry")
+	}
+	if err := s.Pusher.PushUpdate(ctx, verified.Repo, verified.Ref, verified.BaseCommit, verified.CommitSHA, req.Bundle); err != nil {
+		return Result{}, fmt.Errorf("publish: fast-forward agent branch: %w", err)
+	}
+	// Keep the PR title/body in step with the latest verified commit. The push
+	// already succeeded, so metadata refresh is best-effort.
+	if err := s.GitHub.UpdateDraftPR(ctx, verified.Repo, existing.Number, DraftPR{
+		Title: verified.Title,
+		Head:  ref,
+		Base:  "main",
+		Body:  RenderBody(verified),
+	}); err != nil && s.Log != nil {
+		s.Log.Warn("could not refresh updated PR body", "repo", verified.Repo, "number", existing.Number, "err", err)
+	}
+	if s.Quotas != nil {
+		s.Quotas.Record(sandboxUID(verified.Ref), len(req.Bundle))
+	}
+	url := existing.URL
+	if url == "" {
+		url = fmt.Sprintf("https://github.com/%s/%s/pull/%d", s.Owner, verified.Repo, existing.Number)
+	}
+	if s.Log != nil {
+		s.Log.Info("updated draft pull request",
+			"repo", verified.Repo,
+			"ref", ref,
+			"number", existing.Number,
+			"commit", verified.CommitSHA,
+		)
+	}
+	return Result{
+		Number:        existing.Number,
+		Ref:           ref,
+		URL:           url,
 		CommitSHA:     verified.CommitSHA,
 		SandboxUID:    sandboxUID(verified.Ref),
 		BaseCommit:    verified.BaseCommit,

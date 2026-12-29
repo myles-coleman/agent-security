@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/limits"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/refname"
 )
 
 const (
@@ -256,6 +257,81 @@ func FetchHistory(ctx context.Context, opts Options, owner, repo string) (commit
 	}
 	if _, err := runGitCommand(ctx, gitBin, cloneDir, env, opts.Token,
 		"bundle", "create", bundleFile, "HEAD"); err != nil {
+		return "", nil, err
+	}
+
+	info, err := os.Stat(bundleFile)
+	if err != nil {
+		return "", nil, fmt.Errorf("gitbundle: stat history bundle: %w", err)
+	}
+	if info.Size() > limits.MaxHistoryBytes {
+		return "", nil, fmt.Errorf("gitbundle: history bundle is %d bytes, over the %d-byte limit", info.Size(), limits.MaxHistoryBytes)
+	}
+	content, err = os.ReadFile(bundleFile)
+	if err != nil {
+		return "", nil, fmt.Errorf("gitbundle: read history bundle: %w", err)
+	}
+	return commit, content, nil
+}
+
+// FetchHistoryRef returns a bundle of the main tip together with its full
+// history plus the named agent branch when it exists. The validator uses it for
+// fast-forward PR updates, where the submitted commit's parent is the current
+// agent branch head rather than main.
+func FetchHistoryRef(ctx context.Context, opts Options, owner, repo, ref string) (commit string, content []byte, err error) {
+	if err := refname.Validate(ref); err != nil {
+		return "", nil, fmt.Errorf("gitbundle: invalid agent ref: %w", err)
+	}
+	gitBin := opts.GitBin
+	if gitBin == "" {
+		gitBin = "git"
+	}
+	baseURL := strings.TrimSpace(opts.BaseURL)
+	if baseURL == "" {
+		baseURL = defaultBaseURL
+	}
+	baseURL = strings.TrimRight(baseURL, "/")
+	if isHTTPS(baseURL) && opts.Token == "" {
+		return "", nil, errors.New("gitbundle: an installation token is required for an https base URL")
+	}
+
+	scratchRoot, cleanupRoot, err := ensureScratch(opts.WorkDir)
+	if err != nil {
+		return "", nil, err
+	}
+	defer cleanupRoot()
+	scratch, err := os.MkdirTemp(scratchRoot, "history-ref-*")
+	if err != nil {
+		return "", nil, fmt.Errorf("gitbundle: create scratch directory under %q: %w", scratchRoot, err)
+	}
+	defer os.RemoveAll(scratch)
+
+	cloneDir := filepath.Join(scratch, "repo")
+	bundleFile := filepath.Join(scratch, "history.bundle")
+	env := gitEnv(opts.Token)
+	repoURL := baseURL + "/" + owner + "/" + repo + ".git"
+
+	if _, err := runGitCommand(ctx, gitBin, scratch, env, opts.Token,
+		"clone", "--single-branch", "--branch", "main", repoURL, cloneDir); err != nil {
+		return "", nil, err
+	}
+	out, err := runGitCommand(ctx, gitBin, cloneDir, env, opts.Token, "rev-parse", "HEAD")
+	if err != nil {
+		return "", nil, err
+	}
+	commit = strings.TrimSpace(string(out))
+	if commit == "" {
+		return "", nil, errors.New("gitbundle: git rev-parse returned an empty commit")
+	}
+
+	// The branch is named by the caller and validated above; fetch its tip into
+	// the local object database so the resulting bundle carries the PR head.
+	if _, err := runGitCommand(ctx, gitBin, cloneDir, env, opts.Token,
+		"fetch", "--quiet", "origin", "refs/heads/"+ref+":refs/heads/"+ref); err != nil {
+		return "", nil, fmt.Errorf("gitbundle: fetch agent branch: %w", err)
+	}
+	if _, err := runGitCommand(ctx, gitBin, cloneDir, env, opts.Token,
+		"bundle", "create", bundleFile, "HEAD", "refs/heads/"+ref); err != nil {
 		return "", nil, err
 	}
 

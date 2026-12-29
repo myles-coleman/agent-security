@@ -52,13 +52,15 @@ func (f *fakeVerifier) Verify(_ context.Context, req PublishRequest) (Verified, 
 var _ Verifier = (*fakeVerifier)(nil)
 
 type fakePusher struct {
-	events    *eventLog
-	calls     int
-	repo      string
-	ref       string
-	commitSHA string
-	bundle    []byte
-	err       error
+	events       *eventLog
+	calls        int
+	updateCalls  int
+	repo         string
+	ref          string
+	expectedHead string
+	commitSHA    string
+	bundle       []byte
+	err          error
 }
 
 func (f *fakePusher) Push(_ context.Context, repo, ref, commitSHA string, bundle []byte) error {
@@ -68,6 +70,18 @@ func (f *fakePusher) Push(_ context.Context, repo, ref, commitSHA string, bundle
 	f.commitSHA = commitSHA
 	f.bundle = append([]byte(nil), bundle...)
 	f.events.add("push")
+	return f.err
+}
+
+func (f *fakePusher) PushUpdate(_ context.Context, repo, ref, expectedHead, commitSHA string, bundle []byte) error {
+	f.calls++
+	f.updateCalls++
+	f.repo = repo
+	f.ref = ref
+	f.expectedHead = expectedHead
+	f.commitSHA = commitSHA
+	f.bundle = append([]byte(nil), bundle...)
+	f.events.add("push-update")
 	return f.err
 }
 
@@ -88,6 +102,11 @@ type fakeGitHub struct {
 	createInput DraftPR
 	createPR    PullRequest
 	createErr   error
+
+	updateNumber int
+	updateInput  DraftPR
+	updateErr    error
+	updateCalls  int
 
 	closed   []int
 	closeErr error
@@ -122,6 +141,15 @@ func (f *fakeGitHub) CreateDraftPR(_ context.Context, _ string, in DraftPR) (Pul
 	f.createInput = in
 	f.events.add("create")
 	return f.createPR, f.createErr
+}
+
+func (f *fakeGitHub) UpdateDraftPR(_ context.Context, _ string, number int, in DraftPR) error {
+	f.calls++
+	f.updateCalls++
+	f.updateNumber = number
+	f.updateInput = in
+	f.events.add("update-pr")
+	return f.updateErr
 }
 
 func (f *fakeGitHub) ClosePR(_ context.Context, _ string, number int) error {

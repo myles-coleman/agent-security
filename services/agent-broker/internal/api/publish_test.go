@@ -19,12 +19,29 @@ type fakePublisher struct {
 	calls int
 	req   publish.PublishRequest
 	err   error
+
+	prInfo       publish.PRInfo
+	prErr        error
+	checksReport publish.ChecksReport
+	checksErr    error
+	checksCalls  int
+	checksRef    string
 }
 
 func (f *fakePublisher) Publish(_ context.Context, req publish.PublishRequest) error {
 	f.calls++
 	f.req = req
 	return f.err
+}
+
+func (f *fakePublisher) PR(_ context.Context, _, _ string) (publish.PRInfo, error) {
+	return f.prInfo, f.prErr
+}
+
+func (f *fakePublisher) Checks(_ context.Context, _, ref string) (publish.ChecksReport, error) {
+	f.checksCalls++
+	f.checksRef = ref
+	return f.checksReport, f.checksErr
 }
 
 func validPatchBody(t *testing.T, r repoT) map[string]any {

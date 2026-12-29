@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/audit"
+	"github.com/myles-coleman/agent-security/services/agent-broker/internal/refname"
 	"github.com/myles-coleman/agent-security/services/agent-broker/internal/rules"
 )
 
@@ -47,6 +48,11 @@ type HistoryFetcher interface {
 	FetchHistory(ctx context.Context, repo, token string) (commit string, content []byte, err error)
 }
 
+// RefHistoryFetcher also includes a named agent branch in the history bundle.
+type RefHistoryFetcher interface {
+	FetchHistoryRef(ctx context.Context, repo, ref, token string) (commit string, content []byte, err error)
+}
+
 // BundleServer is the publisher's read-only bundle endpoint plus the publish
 // endpoint on the same validator identity.
 type BundleServer struct {
@@ -55,6 +61,7 @@ type BundleServer struct {
 	Fetcher   BundleFetcher
 	History   HistoryFetcher
 	Publish   *Service
+	CI        *CIService
 	Audit     *audit.Logger
 	Log       *slog.Logger
 	AdmitSANs []string
@@ -68,6 +75,8 @@ func (s *BundleServer) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /internal/bundle/{repo}", s.handleBundle)
 	mux.HandleFunc("GET /internal/history/{repo}", s.handleHistory)
+	mux.HandleFunc("GET /internal/pr/{repo}", s.handlePR)
+	mux.HandleFunc("GET /internal/ci/{repo}", s.handleCI)
 	mux.HandleFunc("POST /v1/publish", s.handlePublish)
 	return mux
 }
@@ -118,6 +127,17 @@ func (s *BundleServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotImplemented, "history-unavailable", "history endpoint is not configured")
 		return
 	}
+	ref := strings.TrimSpace(r.URL.Query().Get("ref"))
+	if ref != "" {
+		if err := refname.Validate(ref); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, rules.InvalidRef, "ref must be agent/<sandbox-uid>/<slug>")
+			return
+		}
+		if _, ok := s.History.(RefHistoryFetcher); !ok {
+			writeError(w, http.StatusNotImplemented, "history-unavailable", "ref history is not supported")
+			return
+		}
+	}
 
 	tok, err := s.Tokens.InstallationToken(r.Context(), s.Owner, repo, map[string]string{"contents": "read"})
 	if err != nil {
@@ -125,7 +145,13 @@ func (s *BundleServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	commit, content, err := s.History.FetchHistory(r.Context(), repo, tok.Value)
+	var commit string
+	var content []byte
+	if ref != "" {
+		commit, content, err = s.History.(RefHistoryFetcher).FetchHistoryRef(r.Context(), repo, ref, tok.Value)
+	} else {
+		commit, content, err = s.History.FetchHistory(r.Context(), repo, tok.Value)
+	}
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "history-unavailable", "history bundle could not be produced")
 		return
@@ -135,6 +161,71 @@ func (s *BundleServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Bundle-Commit", commit)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(content)
+}
+
+// handlePR returns the open agent PR for the requested bare ref. Only the
+// validator identity may call it.
+func (s *BundleServer) handlePR(w http.ResponseWriter, r *http.Request) {
+	repo := r.PathValue("repo")
+	if !s.admit(r) {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "client identity is not the validator")
+		return
+	}
+	if !servedRepo(repo) {
+		writeError(w, http.StatusNotFound, "unknown-repo", "repository is not served")
+		return
+	}
+	if s.CI == nil {
+		writeError(w, http.StatusNotImplemented, "ci-unavailable", "CI reader is not configured")
+		return
+	}
+	ref := strings.TrimSpace(r.URL.Query().Get("ref"))
+	info, err := s.CI.PR(r.Context(), repo, ref)
+	if err != nil {
+		if rej, ok := rules.From(err); ok {
+			writeError(w, publishStatus(rej.RuleID), rej.RuleID, rej.Reason)
+			return
+		}
+		if s.Log != nil {
+			s.Log.Error("read pull request", "repo", repo, "err", err)
+		}
+		writeError(w, http.StatusBadGateway, rules.PublishFailed, "pull request could not be read")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(info)
+}
+
+// handleCI returns the bounded check/log snapshot for the requested bare ref.
+func (s *BundleServer) handleCI(w http.ResponseWriter, r *http.Request) {
+	repo := r.PathValue("repo")
+	if !s.admit(r) {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "client identity is not the validator")
+		return
+	}
+	if !servedRepo(repo) {
+		writeError(w, http.StatusNotFound, "unknown-repo", "repository is not served")
+		return
+	}
+	if s.CI == nil {
+		writeError(w, http.StatusNotImplemented, "ci-unavailable", "CI reader is not configured")
+		return
+	}
+	ref := strings.TrimSpace(r.URL.Query().Get("ref"))
+	report, err := s.CI.Checks(r.Context(), repo, ref)
+	if err != nil {
+		if rej, ok := rules.From(err); ok {
+			writeError(w, publishStatus(rej.RuleID), rej.RuleID, rej.Reason)
+			return
+		}
+		if s.Log != nil {
+			s.Log.Error("read CI checks", "repo", repo, "err", err)
+		}
+		writeError(w, http.StatusBadGateway, rules.PublishFailed, "CI checks could not be read")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(report)
 }
 
 // maxPublishBodyBytes bounds the publish request, including JSON/base64 overhead.
@@ -251,8 +342,10 @@ func publishStatus(ruleID string) int {
 		return http.StatusNotFound
 	case rules.InvalidRef:
 		return http.StatusUnprocessableEntity
-	case rules.HashMismatch, rules.BranchExists:
+	case rules.HashMismatch, rules.BranchExists, rules.StaleBase:
 		return http.StatusConflict
+	case rules.PRNotFound:
+		return http.StatusNotFound
 	case rules.QuotaExceeded:
 		return http.StatusTooManyRequests
 	case rules.Unauthenticated:

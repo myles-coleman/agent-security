@@ -81,6 +81,10 @@ func (s *Server) handlePatches(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slug := strings.TrimSpace(req.Slug)
+	if req.Update && slug == "" {
+		reject(http.StatusBadRequest, rules.BadRequest, "slug is required for an update")
+		return
+	}
 	if slug == "" {
 		slug = slugify(req.Title)
 	}
@@ -96,6 +100,31 @@ func (s *Server) handlePatches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	updateParent := ""
+	if req.Update {
+		if s.Publisher == nil {
+			reject(http.StatusBadGateway, rules.PublishUnavailable, "publisher is unavailable")
+			return
+		}
+		info, err := s.Publisher.PR(r.Context(), req.Repo, ref)
+		if err != nil {
+			if rej, ok := rules.From(err); ok {
+				reject(statusFor(rej.RuleID), rej.RuleID, rej.Reason)
+				return
+			}
+			if s.Log != nil {
+				s.Log.Error("read pull request for update", "request_id", rec.RequestID, "err", err)
+			}
+			reject(http.StatusBadGateway, rules.PublishUnavailable, "publisher is unavailable")
+			return
+		}
+		if info.HeadSHA == "" {
+			reject(http.StatusBadGateway, rules.PublishUnavailable, "publisher returned no pull request head")
+			return
+		}
+		updateParent = info.HeadSHA
+	}
+
 	res, err := s.Applier.Apply(r.Context(), patch.Request{
 		Repo:          req.Repo,
 		Ref:           ref,
@@ -105,6 +134,7 @@ func (s *Server) handlePatches(w http.ResponseWriter, r *http.Request) {
 		CommitMessage: req.CommitMessage,
 		Patch:         []byte(req.Patch),
 		SandboxUID:    string(id.SandboxUID),
+		UpdateParent:  updateParent,
 	})
 	if err != nil {
 		if rej, ok := rules.From(err); ok {
@@ -138,6 +168,8 @@ func (s *Server) handlePatches(w http.ResponseWriter, r *http.Request) {
 			Bundle:        res.Bundle,
 			BundleSHA256:  rec.BundleSHA256,
 			CanonicalHash: canonicalHash,
+			Update:        req.Update,
+			Ref:           ref,
 		}); err != nil {
 			if rej, ok := rules.From(err); ok {
 				reject(statusFor(rej.RuleID), rej.RuleID, rej.Reason)
@@ -184,6 +216,8 @@ func statusFor(ruleID string) int {
 		return http.StatusConflict
 	case rules.HashMismatch, rules.BranchExists:
 		return http.StatusConflict
+	case rules.PRNotFound:
+		return http.StatusNotFound
 	case rules.InvalidRef:
 		return http.StatusUnprocessableEntity
 	case rules.QuotaExceeded:

@@ -398,6 +398,8 @@ func (statelessGitHub) CreateDraftPR(_ context.Context, _ string, in DraftPR) (P
 	return PullRequest{Number: 1, Head: in.Head, Author: "agent-broker[bot]", Draft: true}, nil
 }
 
+func (statelessGitHub) UpdateDraftPR(context.Context, string, int, DraftPR) error { return nil }
+
 func (statelessGitHub) ClosePR(context.Context, string, int) error { return nil }
 
 func (statelessGitHub) DeleteBranch(context.Context, string, string) error { return nil }
@@ -419,6 +421,10 @@ func (p statelessPusher) Push(ctx context.Context, _ string, _ string, _ string,
 		}
 	}
 	return nil
+}
+
+func (p statelessPusher) PushUpdate(ctx context.Context, _ string, _ string, _ string, _ string, _ []byte) error {
+	return p.Push(ctx, "", "", "", nil)
 }
 
 var _ Pusher = statelessPusher{}
